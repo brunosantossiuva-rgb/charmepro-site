@@ -19,3 +19,5 @@ postados_hoje.json
 __pycache__/
 *.pyc
 *.log
+logs/
+exports_ga4/

@@ -40,6 +40,8 @@ ARTICLES_DB_PATH = BLOG_DIR / "artigos.json"
 BASELINE_PATH = BLOG_DIR / "fixed_baseline.json"
 SITEMAP_PATH = ROOT_DIR / "sitemap.xml"
 PRODUCTS_PATH = ROOT_DIR / "produtos.json"
+LOG_DIR = ROOT_DIR / "logs"
+DEFAULT_REPORT_PATH = LOG_DIR / "auditoria_ultimo_ciclo.md"
 HOME_PATH = ROOT_DIR / "index.html"
 
 SITE_URL = "https://charmepro.com.br"
@@ -144,10 +146,18 @@ def check_fixed_baseline(
             if f'href="{base["affiliateUrl"]}"' not in html_txt:
                 divergences.append(f"HTML `blog/{slug}.html` não contém o link de afiliado baseline `{base['affiliateUrl']}`")
 
+    for p in articles_db.get("articles") or []:
+        if not isinstance(p, dict):
+            continue
+        url = str(p.get("affiliateUrl") or "").strip()
+        if not MELI_RE.match(url):
+            divergences.append(f"Artigo `{p.get('slug')}` com affiliateUrl fora de meli.la: `{url}`")
+
     if divergences:
-        return False, f"{len(divergences)} divergência(s) nos artigos fixos", divergences
+        return False, f"{len(divergences)} divergência(s) nos artigos fixos/links", divergences
 
     details.append(f"Todos os {len(base_items)} artigos fixos conferem 100% com `{baseline_path.name}` (productId, título, `meli.la` e HTML).")
+    details.append(f"Todos os {len(articles)} artigos em `blog/artigos.json` possuem `affiliateUrl` no padrão `https://meli.la/...`.")
     return True, f"{len(base_items)}/{len(base_items)} artigos fixos íntegros", details
 
 
@@ -311,12 +321,17 @@ def main() -> int:
 
     parser = argparse.ArgumentParser(description="Audita artigos fixos, sitemap, hubs, comparativos e GA4 após cada ciclo.")
     parser.add_argument("--update-baseline", action="store_true", help="Recria blog/fixed_baseline.json a partir dos artigos fixed: true atuais.")
-    parser.add_argument("--out", default=None, help="Opcional: salva o relatório Markdown neste arquivo.")
+    parser.add_argument(
+        "--out",
+        default=str(DEFAULT_REPORT_PATH),
+        help="Caminho do relatório Markdown salvo automaticamente (padrão: logs/auditoria_ultimo_ciclo.md).",
+    )
+    parser.add_argument("--no-file", action="store_true", help="Apenas imprime no console sem gravar arquivo em logs/.")
     args = parser.parse_args()
 
     ok, report = run_audit(ROOT_DIR, update_baseline=args.update_baseline)
     print(report)
-    if args.out:
+    if not args.no_file and args.out:
         out_path = Path(args.out)
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(report, encoding="utf-8")

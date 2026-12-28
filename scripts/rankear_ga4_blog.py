@@ -30,6 +30,7 @@ import re
 import statistics
 import sys
 import unicodedata
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -38,6 +39,9 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 BLOG_DIR = ROOT_DIR / "blog"
 BASELINE_PATH = BLOG_DIR / "fixed_baseline.json"
 ARTICLES_DB_PATH = BLOG_DIR / "artigos.json"
+DEFAULT_EXPORTS_DIR = ROOT_DIR / "exports_ga4"
+DEFAULT_REPORT_PATH = ROOT_DIR / "logs" / "ranking_ga4_ultimo.md"
+BRASILIA_TZ = timezone(timedelta(hours=-3))
 
 PAGE_COL_CANDIDATES = (
     "caminho da pagina e classe da tela",
@@ -265,14 +269,30 @@ def load_ga4_csv(csv_path: Path) -> list[dict[str, Any]]:
     return rows
 
 
+def find_latest_csv(exports_dir: Path) -> Path | None:
+    """Retorna o arquivo .csv mais recente dentro da pasta padrão de exportações GA4."""
+    exports_dir.mkdir(parents=True, exist_ok=True)
+    csv_files = [p for p in exports_dir.glob("*.csv") if p.is_file()]
+    if not csv_files:
+        return None
+    return max(csv_files, key=lambda p: (p.stat().st_mtime, p.name))
+
+
 def render_ranking_report(
     rows: list[dict[str, Any]],
     fixed_slugs: set[str],
     min_sessions: int = 5,
     top_n: int = 10,
+    source_label: str = "",
 ) -> str:
+    now_str = datetime.now(BRASILIA_TZ).isoformat(timespec="seconds")
     if not rows:
-        return "# Ranking de Conversão GA4 — Blog CharmePro\n\nNenhuma página `/blog/*.html` encontrada no CSV informado.\n"
+        return (
+            "# Ranking de Conversão GA4 — Blog CharmePro\n\n"
+            f"- **Gerado em (BRT):** {now_str}\n"
+            + (f"- **Arquivo CSV:** `{source_label}`\n" if source_label else "")
+            + "\nNenhuma página `/blog/*.html` encontrada no CSV informado.\n"
+        )
 
     for r in rows:
         r["is_fixed"] = r["slug"] in fixed_slugs
@@ -286,11 +306,19 @@ def render_ranking_report(
     lines = [
         "# Ranking de Conversão GA4 — Blog CharmePro",
         "",
-        "## Resumo por Tipo de Página",
-        "",
-        "| Grupo | Páginas | Sessões | `affiliate_click` | Cliques / Sessão |",
-        "|---|---:|---:|---:|---:|",
+        f"- **Gerado em (BRT):** {now_str}",
     ]
+    if source_label:
+        lines.append(f"- **Arquivo CSV:** `{source_label}`")
+    lines.extend(
+        [
+            "",
+            "## Resumo por Tipo de Página",
+            "",
+            "| Grupo | Páginas | Sessões | `affiliate_click` | Cliques / Sessão |",
+            "|---|---:|---:|---:|---:|",
+        ]
+    )
 
     for gkey, glabel in group_meta:
         gitems = [r for r in rows if r["group"] == gkey]
@@ -392,16 +420,42 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         description="Gera ranking de conversão (affiliate_click / sessão) do Blog CharmePro a partir de CSV do GA4."
     )
-    parser.add_argument("csv_file", help="Caminho para o CSV exportado do GA4.")
+    parser.add_argument(
+        "csv_file",
+        nargs="?",
+        default=None,
+        help="Caminho para o CSV exportado do GA4. Se omitido, usa o CSV mais recente em exports_ga4/.",
+    )
+    parser.add_argument(
+        "--exports-dir",
+        default=str(DEFAULT_EXPORTS_DIR),
+        help="Pasta padrão onde procurar o CSV mais recente quando csv_file for omitido (padrão: exports_ga4/).",
+    )
     parser.add_argument("--min-sessions", type=int, default=5, help="Mínimo de sessões para entrar no quadrante de oportunidades (padrão: 5).")
     parser.add_argument("--top", type=int, default=10, help="Máximo de páginas exibidas por tabela (padrão: 10).")
-    parser.add_argument("--out", default=None, help="Opcional: salva o relatório Markdown neste arquivo.")
+    parser.add_argument(
+        "--out",
+        default=str(DEFAULT_REPORT_PATH),
+        help="Arquivo Markdown onde salvar o ranking (padrão: logs/ranking_ga4_ultimo.md).",
+    )
+    parser.add_argument("--no-file", action="store_true", help="Apenas imprime no console sem gravar arquivo em logs/.")
     args = parser.parse_args()
 
-    csv_path = Path(args.csv_file)
-    if not csv_path.exists():
-        print(f"ERRO: Arquivo CSV não encontrado: {csv_path}", file=sys.stderr)
-        return 1
+    if args.csv_file:
+        csv_path = Path(args.csv_file)
+        if not csv_path.exists():
+            print(f"ERRO: Arquivo CSV não encontrado: {csv_path}", file=sys.stderr)
+            return 1
+    else:
+        exports_dir = Path(args.exports_dir)
+        csv_path = find_latest_csv(exports_dir)
+        if csv_path is None:
+            print(
+                f"Nenhum arquivo .csv encontrado em '{exports_dir}'. "
+                "Exporte o relatório do GA4 em CSV dentro dessa pasta ou passe o caminho do arquivo como argumento.",
+                file=sys.stderr,
+            )
+            return 1
 
     try:
         rows = load_ga4_csv(csv_path)
@@ -410,9 +464,15 @@ def main() -> int:
         return 1
 
     fixed_slugs = load_fixed_slugs(ROOT_DIR)
-    report = render_ranking_report(rows, fixed_slugs, min_sessions=max(1, args.min_sessions), top_n=max(1, args.top))
+    report = render_ranking_report(
+        rows,
+        fixed_slugs,
+        min_sessions=max(1, args.min_sessions),
+        top_n=max(1, args.top),
+        source_label=csv_path.name,
+    )
     print(report)
-    if args.out:
+    if not args.no_file and args.out:
         out_path = Path(args.out)
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(report, encoding="utf-8")
