@@ -565,6 +565,33 @@
     render();
   }
 
+  // Rastreamento limpo de cliques de afiliado no GA4 (G-5V9TD7VLM9)
+  els.productsGrid.addEventListener('click', (event) => {
+    const link = event.target.closest('a[href]');
+    if (!link) return;
+    const card = link.closest('.product-card');
+    if (!card || typeof window.gtag !== 'function') return;
+    const pid = card.dataset.productId || '';
+    const item = PRODUCTS.find((p) => String(p.productId) === pid);
+    if (!item) return;
+
+    const placement = link.classList.contains('btn-offer')
+      ? 'vitrine_cta'
+      : link.classList.contains('card-image-link')
+      ? 'vitrine_image'
+      : 'vitrine_title';
+
+    window.gtag('event', 'affiliate_click', {
+      product_id: item.productId,
+      product_name: item.title.slice(0, 100),
+      category: item.categorySlug,
+      price: item.price,
+      discount_percent: item.discountPercent || 0,
+      placement,
+      link_url: item.affiliateUrl,
+    });
+  });
+
   // Eventos
   els.searchInput.addEventListener('input', (event) => {
     state.search = event.target.value;

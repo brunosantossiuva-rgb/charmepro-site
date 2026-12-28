@@ -739,6 +739,51 @@ def resolve_vitrine_category_slug(
     return best_slug
 
 
+def smart_truncate(text: str, max_len: int = 155) -> str:
+    """Trunca texto respeitando fronteira de palavra (sem cortar palavras ao meio)."""
+    cleaned = re.sub(r"\s+", " ", str(text or "")).strip()
+    if len(cleaned) <= max_len:
+        return cleaned
+    cut = cleaned[: max_len - 1].rsplit(" ", 1)[0].rstrip(" ,;:-/|+")
+    if len(cut) < 40:
+        cut = cleaned[: max_len - 1].rstrip(" ,;:-/|+")
+    if not cut.endswith("."):
+        cut += "."
+    return cut
+
+
+def build_clean_description(short_name: str, cat_name: str) -> str:
+    candidate = (
+        f"Guia de compra: {short_name} em {cat_name}. "
+        f"Veja para quem serve, prós, cuidados, onde comprar e comparativo com top de linha."
+    )
+    if len(candidate) <= 156:
+        return candidate
+    compact = (
+        f"Guia de compra de {short_name}: prós, cuidados, onde comprar e comparativo em {cat_name}."
+    )
+    return smart_truncate(compact, 156)
+
+
+def is_description_broken(desc: str) -> bool:
+    d = str(desc or "").strip()
+    if len(d) < 60 or len(d) > 165:
+        return True
+    if re.search(r"\b(?:cus|compar|e|de|do|da|em|com|para)\.$", d, flags=re.IGNORECASE):
+        return True
+    return False
+
+
+VITRINE_CATEGORY_HUBS: list[tuple[str, str]] = [
+    ("celulares-e-telefones", "Celulares e Telefones"),
+    ("eletronicos-audio-e-video", "Eletrônicos, Áudio e Vídeo"),
+    ("informatica", "Informática"),
+    ("acessorios-para-veiculos", "Acessórios para Veículos"),
+    ("eletrodomesticos", "Eletrodomésticos"),
+    ("esportes-e-fitness", "Esportes e Fitness"),
+]
+
+
 def build_vitrine_category_url(
     category_slug: str,
     category_name: str,
@@ -752,6 +797,7 @@ def build_vitrine_category_url(
 def render_where_to_buy_block(
     product: dict[str, Any],
     vitrine_category_url: str,
+    placement: str = "wtb_mid",
     dark: bool = False,
     heading_label: str = "Onde comprar",
 ) -> str:
@@ -760,6 +806,8 @@ def render_where_to_buy_block(
     discount = int(product.get("discountPercent") or 0)
     free_shipping = bool(product.get("freeShipping"))
     affiliate_url = str(product["affiliateUrl"]).strip()
+    pid = str(product.get("productId") or "")
+    cat_slug = str(product.get("categorySlug") or "")
 
     meta_parts: list[str] = []
     if isinstance(orig_price, (int, float)) and float(orig_price) > price:
@@ -783,7 +831,7 @@ def render_where_to_buy_block(
     return f"""          <aside class="where-to-buy{variant_cls}" aria-label="{html.escape(heading_label)}">
             <div class="wtb-info">
               <span class="wtb-kicker">{html.escape(heading_label)}</span>
-              <h2 class="wtb-title">{html.escape(product['title'])}</h2>
+              <p class="wtb-title">{html.escape(product['title'])}</p>
               <div class="wtb-price-box">
                 {meta_row_html}
                 <div class="wtb-price-main">
@@ -796,10 +844,26 @@ def render_where_to_buy_block(
               </p>
             </div>
             <div class="wtb-actions">
-              <a href="{html.escape(affiliate_url)}" target="_blank" rel="sponsored noopener noreferrer" class="btn-affiliate-primary">
+              <a
+                href="{html.escape(affiliate_url)}"
+                target="_blank"
+                rel="sponsored noopener noreferrer"
+                class="btn-affiliate-primary"
+                data-ga-affiliate="1"
+                data-ga-placement="{html.escape(placement)}"
+                data-product-id="{html.escape(pid)}"
+                data-product-name="{html.escape(product['title'][:100])}"
+                data-category="{html.escape(cat_slug)}"
+                data-price="{price:.2f}"
+              >
                 Ver preço no Mercado Livre →
               </a>
-              <a href="{html.escape(vitrine_category_url)}" class="wtb-secondary-link">Ver também na vitrine CharmePro</a>
+              <a
+                href="{html.escape(vitrine_category_url)}"
+                class="wtb-secondary-link"
+                data-ga-vitrine-cat="{html.escape(cat_slug)}"
+                data-ga-placement="{html.escape(placement)}_vitrine"
+              >Ver também na vitrine CharmePro</a>
             </div>
           </aside>"""
 
@@ -870,12 +934,12 @@ def render_article_html(
         for idx, (criterio, prod_val, top_val, diff_val) in enumerate(comp_rows)
     )
 
-    wtb_mid = render_where_to_buy_block(product, utm_url, dark=False, heading_label="Onde comprar")
-    wtb_end = render_where_to_buy_block(product, utm_url, dark=True, heading_label="Onde comprar com segurança")
+    wtb_mid = render_where_to_buy_block(product, utm_url, placement="wtb_mid", dark=False, heading_label="Onde comprar")
+    wtb_end = render_where_to_buy_block(product, utm_url, placement="wtb_end", dark=True, heading_label="Onde comprar com segurança")
 
     faqs = [
         (
-            f"O {article['shortName']} vale a pena em relação a um modelo top de linha?",
+            f"{article['shortName']} vale a pena em relação a um modelo top de linha?",
             f"Para quem busca uso cotidiano prático em {cat_name}, o valor de referência ({format_brl(float(product['price']))}) "
             f"traz economia expressiva frente à faixa premium sem abrir mão dos recursos essenciais.",
         ),
@@ -899,15 +963,33 @@ def render_article_html(
     )
 
     related_block = ""
-    filtered_related = [r for r in related_articles if r.get("slug") != slug][:3]
+    candidates_related = [r for r in related_articles if r.get("slug") != slug]
+    # Prioriza artigos da mesma categoria para fortalecer o cluster semântico interno
+    candidates_related.sort(
+        key=lambda r: (
+            1 if r.get("categorySlug") == cat_slug else 0,
+            r.get("publishedAt", ""),
+            r.get("createdAt", ""),
+        ),
+        reverse=True,
+    )
+    filtered_related = candidates_related[:3]
     if filtered_related:
-        cards = "\n".join(
-            f"""        <a class="related-card" href="{html.escape(rel['slug'])}.html">
+        card_items: list[str] = []
+        for rel in filtered_related:
+            same_tag = (
+                '<span class="related-cat-tag">Mesma categoria</span>'
+                if rel.get("categorySlug") == cat_slug
+                else ""
+            )
+            card_items.append(
+                f"""        <a class="related-card" href="{html.escape(rel['slug'])}.html">
+          {same_tag}
           <span>{html.escape(rel['category'])} • {html.escape(format_date_br(rel['publishedAt']))}</span>
           <strong>{html.escape(rel['title'])}</strong>
         </a>"""
-            for rel in filtered_related
-        )
+            )
+        cards = "\n".join(card_items)
         related_block = f"""
     <section class="related-section" aria-label="Outros guias do Blog CharmePro">
       <h2>Continue lendo no Blog CharmePro</h2>
@@ -942,12 +1024,27 @@ def render_article_html(
         "itemListElement": [
             {"@type": "ListItem", "position": 1, "name": "Início", "item": f"{SITE_URL}/"},
             {"@type": "ListItem", "position": 2, "name": "Blog", "item": f"{SITE_URL}/blog/"},
-            {"@type": "ListItem", "position": 3, "name": article["shortName"], "item": canonical_url},
+            {"@type": "ListItem", "position": 3, "name": cat_name, "item": f"{SITE_URL}/?categoria={resolve_vitrine_category_slug(cat_slug, cat_name, valid_category_slugs)}"},
+            {"@type": "ListItem", "position": 4, "name": article["shortName"], "item": canonical_url},
+        ],
+    }
+
+    ld_faq = {
+        "@context": "https://schema.org",
+        "@type": "FAQPage",
+        "mainEntity": [
+            {
+                "@type": "Question",
+                "name": q,
+                "acceptedAnswer": {"@type": "Answer", "text": a},
+            }
+            for q, a in faqs
         ],
     }
 
     json_ld_post = json.dumps(ld_blog_posting, ensure_ascii=False, indent=2)
     json_ld_crumb = json.dumps(ld_breadcrumb, ensure_ascii=False, indent=2)
+    json_ld_faq = json.dumps(ld_faq, ensure_ascii=False, indent=2)
 
     return f"""<!DOCTYPE html>
 <html lang="pt-BR">
@@ -978,7 +1075,7 @@ def render_article_html(
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="blog.css" />
+  <link rel="stylesheet" href="blog.css?v=2" />
 
   <script type="application/ld+json">
 {json_ld_post}
@@ -986,18 +1083,21 @@ def render_article_html(
   <script type="application/ld+json">
 {json_ld_crumb}
   </script>
+  <script type="application/ld+json">
+{json_ld_faq}
+  </script>
 </head>
 <body>
   <header class="blog-header">
     <div class="container blog-header-inner">
-      <a href="../index.html" class="blog-brand" aria-label="CharmePro - Página inicial">
+      <a href="/" class="blog-brand" aria-label="CharmePro - Página inicial">
         <img src="../logo.png" alt="CharmePro" width="132" height="34" />
         <span class="blog-brand-pill">Blog &amp; Guias</span>
       </a>
       <nav class="blog-nav" aria-label="Navegação do Blog">
-        <a href="../index.html">Vitrine</a>
-        <a href="index.html" class="is-active">Blog</a>
-        <a href="{html.escape(utm_url)}" class="blog-nav-cta">Ver vitrine de ofertas →</a>
+        <a href="/">Vitrine</a>
+        <a href="/blog/" class="is-active">Blog</a>
+        <a href="{html.escape(utm_url)}" class="blog-nav-cta" data-ga-vitrine-cat="{html.escape(cat_slug)}" data-ga-placement="header_cta">Ver vitrine de ofertas →</a>
       </nav>
     </div>
   </header>
@@ -1005,11 +1105,11 @@ def render_article_html(
   <main class="article-page-main">
     <div class="container article-shell">
       <nav class="breadcrumb" aria-label="Caminho de navegação">
-        <a href="../index.html">Início</a>
+        <a href="/">Início</a>
         <span aria-hidden="true">›</span>
-        <a href="index.html">Blog</a>
+        <a href="/blog/">Blog</a>
         <span aria-hidden="true">›</span>
-        <span>{html.escape(cat_name)}</span>
+        <a href="{html.escape(utm_url)}" data-ga-vitrine-cat="{html.escape(cat_slug)}" data-ga-placement="breadcrumb_cat">{html.escape(cat_name)}</a>
       </nav>
 
       <article class="article-surface">
@@ -1032,8 +1132,14 @@ def render_article_html(
             class="article-cover-link"
             title="{html.escape(cover_link_label)}"
             aria-label="{html.escape(cover_link_label)}"
+            data-ga-affiliate="1"
+            data-ga-placement="hero_image"
+            data-product-id="{html.escape(str(product.get('productId', '')))}"
+            data-product-name="{html.escape(product['title'][:100])}"
+            data-category="{html.escape(cat_slug)}"
+            data-price="{float(product['price']):.2f}"
           >
-            <img src="{html.escape(cover_img)}" alt="{html.escape(alt_text)}" loading="eager" decoding="async" />
+            <img src="{html.escape(cover_img)}" alt="{html.escape(alt_text)}" loading="eager" fetchpriority="high" decoding="async" />
             <span class="article-cover-hint" aria-hidden="true">Ver oferta no Mercado Livre ↗</span>
           </a>
           <figcaption>{html.escape(product['title'])} — referência da categoria {html.escape(cat_name)}</figcaption>
@@ -1047,7 +1153,7 @@ def render_article_html(
           <h2>Para quem este produto e esta categoria fazem sentido</h2>
           <p>{html.escape(editorial['audience'])}</p>
           <p>
-            No caso do <strong>{html.escape(article['shortName'])}</strong>, o destaque entre os itens mais
+            Em relação a <strong>{html.escape(article['shortName'])}</strong>, o destaque entre os itens mais
             procurados de <strong>{html.escape(cat_name)}</strong> reflete uma escolha muito buscada por quem
             prefere unir praticidade, boa aceitação de mercado e retorno consistente no uso diário — sem precisar
             investir em especificações técnicas que acabam ficando subutilizadas.
@@ -1082,10 +1188,11 @@ def render_article_html(
 
           <h2>Comparativo com Top de Linha e Preço</h2>
           <p>
-            Abaixo, comparamos o <strong>{html.escape(article['shortName'])}</strong> com um modelo de referência
+            Abaixo, comparamos <strong>{html.escape(article['shortName'])}</strong> com um modelo de referência
             da faixa premium (<em>{html.escape(top_label)}</em>), destacando o que muda na prática e a economia estimada.
             Dados não informados diretamente no catálogo aparecem como <em>"A confirmar no anúncio"</em>:
           </p>
+          <p class="table-scroll-hint" aria-hidden="true">↔ Deslize a tabela para o lado para ver todas as colunas</p>
           <div class="table-wrap">
             <table class="compare-table">
               <thead>
@@ -1126,9 +1233,10 @@ def render_article_html(
           </p>
         </div>
         <div class="blog-footer-links">
-          <a href="../index.html">Vitrine Principal</a>
-          <a href="index.html">Todos os Artigos</a>
-          <a href="../sitemap.xml">Sitemap</a>
+          <a href="/">Vitrine Principal</a>
+          <a href="/blog/">Todos os Artigos</a>
+          <a href="{html.escape(utm_url)}" data-ga-vitrine-cat="{html.escape(cat_slug)}" data-ga-placement="footer_cat">Ofertas de {html.escape(cat_name)}</a>
+          <a href="/sitemap.xml">Sitemap</a>
         </div>
       </div>
       <div class="blog-footer-bottom">
@@ -1136,6 +1244,34 @@ def render_article_html(
       </div>
     </div>
   </footer>
+
+  <script>
+    (() => {{
+      document.addEventListener('click', (event) => {{
+        if (typeof window.gtag !== 'function') return;
+        const affLink = event.target.closest('[data-ga-affiliate]');
+        if (affLink) {{
+          window.gtag('event', 'affiliate_click', {{
+            product_id: affLink.dataset.productId || '',
+            product_name: affLink.dataset.productName || '',
+            category: affLink.dataset.category || '',
+            price: Number(affLink.dataset.price || 0),
+            placement: affLink.dataset.gaPlacement || 'blog',
+            link_url: affLink.href || '',
+          }});
+          return;
+        }}
+        const vitLink = event.target.closest('[data-ga-vitrine-cat]');
+        if (vitLink) {{
+          window.gtag('event', 'vitrine_category_click', {{
+            category: vitLink.dataset.gaVitrineCat || '',
+            placement: vitLink.dataset.gaPlacement || 'blog',
+            link_url: vitLink.href || '',
+          }});
+        }}
+      }});
+    }})();
+  </script>
 </body>
 </html>
 """
@@ -1206,8 +1342,40 @@ def render_blog_index(articles: list[dict[str, Any]]) -> str:
             "logo": {"@type": "ImageObject", "url": f"{SITE_URL}/logo.png"},
         },
     }
+    ld_item_list = {
+        "@context": "https://schema.org",
+        "@type": "ItemList",
+        "name": "Artigos do Blog CharmePro",
+        "itemListElement": [
+            {
+                "@type": "ListItem",
+                "position": idx + 1,
+                "name": a["title"],
+                "url": f"{SITE_URL}/blog/{a['slug']}.html",
+            }
+            for idx, a in enumerate(ordered)
+        ],
+    }
+    ld_blog_crumb = {
+        "@context": "https://schema.org",
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+            {"@type": "ListItem", "position": 1, "name": "Início", "item": f"{SITE_URL}/"},
+            {"@type": "ListItem", "position": 2, "name": "Blog", "item": canonical_url},
+        ],
+    }
     json_ld = json.dumps(ld_blog, ensure_ascii=False, indent=2)
+    json_ld_list = json.dumps(ld_item_list, ensure_ascii=False, indent=2)
+    json_ld_crumb = json.dumps(ld_blog_crumb, ensure_ascii=False, indent=2)
     count_label = f"{len(ordered)} artigo publicado" if len(ordered) == 1 else f"{len(ordered)} artigos publicados"
+
+    hubs_html = "\n".join(
+        f"""          <a class="category-hub-link" href="{SITE_URL}/?categoria={html.escape(slug_c)}&amp;utm_source=blog&amp;utm_medium=seo&amp;utm_campaign=blog_hub_{html.escape(slug_c)}">
+            <span>{html.escape(name_c)}</span>
+            <span aria-hidden="true">Ver ofertas →</span>
+          </a>"""
+        for slug_c, name_c in VITRINE_CATEGORY_HUBS
+    )
 
     return f"""<!DOCTYPE html>
 <html lang="pt-BR">
@@ -1216,7 +1384,7 @@ def render_blog_index(articles: list[dict[str, Any]]) -> str:
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Blog CharmePro • Guias de Compra, Comparativos e Análises</title>
-  <meta name="description" content="Guias práticos de compra, critérios técnicos e comparativos custo-benefício vs. top de linha para escolher melhor em celulares, eletrônicos, informática, eletrodomésticos, automotivo e esportes." />
+  <meta name="description" content="Guias práticos de compra e comparativos custo-benefício vs. top de linha em celulares, eletrônicos, informática, eletrodomésticos, veículos e esportes." />
   <meta name="robots" content="index, follow" />
   <meta name="theme-color" content="#000000" />
   <link rel="canonical" href="{canonical_url}" />
@@ -1230,26 +1398,35 @@ def render_blog_index(articles: list[dict[str, Any]]) -> str:
   <meta property="og:image" content="{html.escape(first_img)}" />
   <meta property="og:url" content="{canonical_url}" />
   <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Blog CharmePro • Guias de Compra e Comparativos" />
+  <meta name="twitter:description" content="Descubra o que realmente importa antes de comprar com nossos guias práticos e comparativos por categoria." />
+  <meta name="twitter:image" content="{html.escape(first_img)}" />
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="blog.css" />
+  <link rel="stylesheet" href="blog.css?v=2" />
 
   <script type="application/ld+json">
 {json_ld}
+  </script>
+  <script type="application/ld+json">
+{json_ld_list}
+  </script>
+  <script type="application/ld+json">
+{json_ld_crumb}
   </script>
 </head>
 <body>
   <header class="blog-header">
     <div class="container blog-header-inner">
-      <a href="../index.html" class="blog-brand" aria-label="CharmePro - Página inicial">
+      <a href="/" class="blog-brand" aria-label="CharmePro - Página inicial">
         <img src="../logo.png" alt="CharmePro" width="132" height="34" />
         <span class="blog-brand-pill">Blog &amp; Guias</span>
       </a>
       <nav class="blog-nav" aria-label="Navegação do Blog">
-        <a href="../index.html">Vitrine</a>
-        <a href="index.html" class="is-active">Blog</a>
+        <a href="/">Vitrine</a>
+        <a href="/blog/" class="is-active">Blog</a>
         <a href="{SITE_URL}/?utm_source=blog&amp;utm_medium=seo&amp;utm_campaign=blog_index" class="blog-nav-cta">Ver vitrine de ofertas →</a>
       </nav>
     </div>
@@ -1284,6 +1461,14 @@ def render_blog_index(articles: list[dict[str, Any]]) -> str:
       <section class="articles-grid" id="articlesGrid" aria-label="Lista de artigos do blog">
 {cards_html}
       </section>
+
+      <section class="category-hubs-section" aria-label="Explorar ofertas por categoria na vitrine CharmePro">
+        <h2>Explorar ofertas por categoria na vitrine</h2>
+        <p>Acesse diretamente os hubs de categoria da vitrine CharmePro com os produtos mais vendidos e maiores descontos:</p>
+        <div class="category-hubs-grid">
+{hubs_html}
+        </div>
+      </section>
     </div>
   </main>
 
@@ -1298,9 +1483,9 @@ def render_blog_index(articles: list[dict[str, Any]]) -> str:
           </p>
         </div>
         <div class="blog-footer-links">
-          <a href="../index.html">Vitrine Principal</a>
+          <a href="/">Vitrine Principal</a>
           <a href="{SITE_URL}/?utm_source=blog&amp;utm_medium=seo&amp;utm_campaign=blog_footer">Ofertas do Dia</a>
-          <a href="../sitemap.xml">Sitemap</a>
+          <a href="/sitemap.xml">Sitemap</a>
         </div>
       </div>
       <div class="blog-footer-bottom">
@@ -1407,15 +1592,10 @@ def build_article_record(
     if len(article_title) > 108:
         article_title = f"{short_name}: guia de compra e comparativo"
 
-    description = (
-        f"Veja para quem o {short_name} faz sentido, critérios em {cat_name}, prós, pontos de atenção, "
-        f"onde comprar e comparativo com top de linha."
-    )
-    if len(description) > 160:
-        description = description[:157].rstrip(" ,;:-") + "."
+    description = build_clean_description(short_name, cat_name)
 
     summary = (
-        f"Análise prática de {cat_name}: saiba para quem o {short_name} é indicado, "
+        f"Análise prática de {cat_name}: saiba para quem {short_name} é indicado, "
         f"quais critérios avaliar e quanto economiza frente a um modelo top de linha."
     )
 
@@ -1658,6 +1838,11 @@ def run_blog_maintenance(
     # 3. Renderiza HTML dos novos artigos e dos existentes marcados para refresh (usando snapshot próprio quando fora da home!)
     to_render_slugs = {a["slug"] for a in newly_created} | set(refreshed_articles)
     for art in all_articles:
+        if is_description_broken(str(art.get("description") or "")):
+            art["description"] = build_clean_description(
+                str(art.get("shortName") or art.get("title") or ""),
+                str(art.get("category") or "Ofertas"),
+            )
         art["utmUrl"] = build_vitrine_category_url(
             str(art.get("categorySlug", "")),
             str(art.get("category", "")),

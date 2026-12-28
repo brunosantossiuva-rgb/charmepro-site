@@ -610,9 +610,18 @@ a {
 }
 
 /* Tabela comparativa responsiva */
+.table-scroll-hint {
+  display: none;
+  margin: 12px 0 6px !important;
+  font-size: 0.78rem !important;
+  font-weight: 600;
+  color: var(--text-muted) !important;
+}
+
 .table-wrap {
   margin: 16px 0 24px;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
   border: 1px solid var(--border-light);
   border-radius: 12px;
 }
@@ -977,6 +986,73 @@ a {
   filter: brightness(1.04);
 }
 
+/* Hubs de categorias no índice do blog */
+.category-hubs-section {
+  margin-top: 44px;
+  padding: 26px 28px;
+  background: #ffffff;
+  border: 1px solid var(--border-light);
+  border-radius: 16px;
+  box-shadow: var(--shadow-card);
+}
+
+.category-hubs-section h2 {
+  margin: 0 0 6px;
+  font-family: var(--font-display);
+  font-size: 1.2rem;
+  font-weight: 800;
+}
+
+.category-hubs-section p {
+  margin: 0 0 18px;
+  font-size: 0.9rem;
+  color: var(--text-muted);
+}
+
+.category-hubs-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.category-hub-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 13px 16px;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--text-dark);
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 11px;
+  transition: border-color 0.16s ease, background-color 0.16s ease, transform 0.16s ease;
+}
+
+.category-hub-link:hover {
+  border-color: var(--gold);
+  background: #fffbeb;
+  transform: translateY(-1px);
+}
+
+.category-hub-link span:last-child {
+  color: #b45309;
+  font-size: 0.85rem;
+}
+
+.related-cat-tag {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 2px 8px;
+  font-size: 0.7rem !important;
+  font-weight: 700;
+  color: #854d0e !important;
+  background: #fef9c3;
+  border-radius: var(--radius-pill);
+}
+
 /* Relacionados */
 .related-section {
   margin-top: 34px;
@@ -1096,8 +1172,13 @@ a {
 
   .pros-cons-grid,
   .articles-grid,
-  .related-grid {
+  .related-grid,
+  .category-hubs-grid {
     grid-template-columns: 1fr;
+  }
+
+  .table-scroll-hint {
+    display: block;
   }
 
   .btn-showcase-utm,
