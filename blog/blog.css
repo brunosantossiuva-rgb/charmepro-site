@@ -431,7 +431,7 @@ a {
 
 .article-cover {
   margin: 0 0 28px;
-  padding: 24px;
+  padding: 18px 20px 20px;
   background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
   border: 1px solid #e2e8f0;
   border-top: 3px solid var(--gold);
@@ -439,13 +439,63 @@ a {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
 }
 
-.article-cover img {
+.article-cover-link {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: 100%;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1.5px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  transition: border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.article-cover-link:hover,
+.article-cover-link:focus-visible {
+  border-color: var(--gold);
+  background: rgba(245, 197, 24, 0.05);
+  box-shadow: 0 10px 24px rgba(245, 197, 24, 0.18);
+  outline: none;
+}
+
+.article-cover-link img {
   max-height: 310px;
   width: auto;
   object-fit: contain;
+  transition: transform 0.24s ease;
+}
+
+.article-cover-link:hover img,
+.article-cover-link:focus-visible img {
+  transform: scale(1.035);
+}
+
+.article-cover-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #78350f;
+  background: #fef9c3;
+  border: 1px solid rgba(234, 179, 8, 0.45);
+  border-radius: var(--radius-pill);
+  transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+}
+
+.article-cover-link:hover .article-cover-hint,
+.article-cover-link:focus-visible .article-cover-hint {
+  background: #facc15;
+  color: #0b0c10;
+  border-color: #eab308;
 }
 
 .article-cover figcaption {
@@ -692,6 +742,7 @@ a {
 .wtb-price-box {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 6px;
   padding-block: 4px;
 }
@@ -704,7 +755,7 @@ a {
 }
 
 .wtb-price-old {
-  font-size: 0.86rem;
+  font-size: 0.88rem;
   font-weight: 500;
   color: #64748b;
   text-decoration: line-through;
@@ -722,30 +773,30 @@ a {
   font-weight: 800;
   letter-spacing: 0.02em;
   border-radius: var(--radius-pill);
-  background: #dcfce7;
-  color: #166534;
-  border: 1px solid #86efac;
+  background: #16a34a;
+  color: #ffffff;
+  border: 1px solid #15803d;
 }
 
 .where-to-buy--dark .wtb-discount-tag {
-  background: rgba(34, 197, 94, 0.18);
-  color: #86efac;
-  border-color: rgba(134, 239, 172, 0.45);
+  background: #22c55e;
+  color: #052e16;
+  border-color: #4ade80;
 }
 
 .wtb-price-main {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: baseline;
   gap: 10px;
 }
 
 .wtb-price-now {
   font-family: var(--font-display);
-  font-size: 1.72rem;
+  font-size: 1.9rem;
   font-weight: 800;
-  line-height: 1.1;
-  letter-spacing: -0.02em;
+  line-height: 1.08;
+  letter-spacing: -0.025em;
   color: #0b0c10;
 }
 
@@ -753,20 +804,28 @@ a {
   color: var(--gold-bright);
 }
 
+.wtb-shipping-row {
+  display: flex;
+  align-items: center;
+}
+
 .wtb-shipping-tag {
   display: inline-flex;
   align-items: center;
-  padding: 3px 9px;
+  gap: 4px;
+  padding: 2px 9px;
   font-size: 0.74rem;
   font-weight: 700;
-  border-radius: 7px;
-  background: #eff6ff;
-  color: #1d4ed8;
+  border-radius: 6px;
+  background: #f0fdf4;
+  color: #15803d;
+  border: 1px solid #bbf7d0;
 }
 
 .where-to-buy--dark .wtb-shipping-tag {
-  background: rgba(96, 165, 250, 0.16);
-  color: #bfdbfe;
+  background: rgba(34, 197, 94, 0.14);
+  color: #86efac;
+  border-color: rgba(134, 239, 172, 0.35);
 }
 
 .wtb-disclaimer {
@@ -783,9 +842,9 @@ a {
 .wtb-actions {
   display: flex;
   flex-direction: column;
-  align-items: stretch;
-  gap: 10px;
-  min-width: 245px;
+  align-items: center;
+  gap: 11px;
+  min-width: 268px;
 }
 
 .btn-affiliate-primary {
@@ -793,30 +852,36 @@ a {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 14px 22px;
-  font-size: 0.93rem;
+  width: 100%;
+  padding: 15px 24px;
+  font-size: 0.98rem;
   font-weight: 800;
   color: #0b0c10;
-  background: linear-gradient(180deg, #ffd84d 0%, #f5c518 100%);
+  background: linear-gradient(180deg, #fde047 0%, #facc15 100%);
   border: 1px solid #eab308;
-  border-radius: 11px;
-  box-shadow: 0 6px 18px rgba(245, 197, 24, 0.3);
+  border-radius: 12px;
+  box-shadow: 0 8px 20px rgba(250, 204, 21, 0.36);
   white-space: nowrap;
   transition: transform 0.16s ease, box-shadow 0.16s ease, filter 0.16s ease;
 }
 
-.btn-affiliate-primary:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 10px 22px rgba(245, 197, 24, 0.4);
+.btn-affiliate-primary:hover,
+.btn-affiliate-primary:focus-visible {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 26px rgba(250, 204, 21, 0.48);
   filter: brightness(1.03);
+  outline: none;
 }
 
 .wtb-secondary-link {
   display: inline-block;
+  padding: 2px 4px;
   text-align: center;
-  font-size: 0.81rem;
+  font-size: 0.82rem;
   font-weight: 500;
   color: #64748b;
+  background: transparent;
+  border: none;
   text-decoration: underline;
   text-underline-offset: 3px;
   transition: color 0.16s ease;

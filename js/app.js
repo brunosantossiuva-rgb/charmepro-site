@@ -60,6 +60,109 @@
       .trim();
   }
 
+  const CATEGORY_KEYWORDS = {
+    'celulares-e-telefones': ['celular', 'celulares', 'smartphone', 'smartphones', 'telefone', 'telefones', 'iphone', 'galaxy', 'moto', 'mobile'],
+    'eletronicos-audio-e-video': ['eletronico', 'eletronicos', 'audio', 'video', 'fone', 'fones', 'som', 'caixa', 'tv', 'projetor', 'headset'],
+    informatica: ['informatica', 'computador', 'notebook', 'pc', 'gamer', 'games', 'mouse', 'teclado', 'monitor', 'impressora', 'rede'],
+    'acessorios-para-veiculos': ['veiculo', 'veiculos', 'carro', 'carros', 'moto', 'motos', 'automotivo', 'pneu', 'bateria', 'compressor'],
+    eletrodomesticos: ['eletrodomestico', 'eletrodomesticos', 'cozinha', 'casa', 'airfryer', 'fryer', 'ventilador', 'liquidificador', 'cafeteira'],
+    'esportes-e-fitness': ['esporte', 'esportes', 'fitness', 'suplemento', 'suplementos', 'creatina', 'whey', 'treino', 'academia', 'saude'],
+  };
+
+  function slugifyCategory(str) {
+    return normalizeText(str)
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+  }
+
+  function resolveCategoryFromParam(rawParam) {
+    const cleaned = slugifyCategory(rawParam);
+    if (!cleaned || cleaned === 'all' || cleaned === 'todas' || cleaned === 'todos') {
+      return null;
+    }
+
+    // 1. Match exato por slug
+    if (CATEGORY_MAP.has(cleaned)) {
+      return cleaned;
+    }
+
+    // 2. Match por nome normalizado, shortLabel ou inclusão direta
+    const normRaw = normalizeText(rawParam);
+    for (const cat of CATEGORIES) {
+      const normName = normalizeText(cat.name);
+      const normShort = normalizeText(cat.shortLabel);
+      if (
+        slugifyCategory(cat.name) === cleaned ||
+        slugifyCategory(cat.shortLabel) === cleaned ||
+        normName.includes(normRaw) ||
+        normRaw.includes(normShort)
+      ) {
+        return cat.slug;
+      }
+    }
+
+    // 3. Categoria mais similar por palavras-chave e sobreposição de termos
+    const tokens = cleaned.split('-').filter((t) => t.length >= 2);
+    let bestSlug = null;
+    let bestScore = 0;
+
+    for (const cat of CATEGORIES) {
+      const catWords = new Set([
+        ...slugifyCategory(cat.slug).split('-'),
+        ...slugifyCategory(cat.name).split('-'),
+        ...(CATEGORY_KEYWORDS[cat.slug] || []),
+      ]);
+      let score = 0;
+      for (const tok of tokens) {
+        if (catWords.has(tok)) {
+          score += 3;
+        } else {
+          for (const cw of catWords) {
+            if (cw.length >= 4 && (cw.includes(tok) || tok.includes(cw))) {
+              score += 1;
+              break;
+            }
+          }
+        }
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        bestSlug = cat.slug;
+      }
+    }
+
+    return bestScore > 0 ? bestSlug : null;
+  }
+
+  function syncCategoryUrlParam(categorySlug) {
+    try {
+      const url = new URL(window.location.href);
+      if (categorySlug && categorySlug !== 'all') {
+        url.searchParams.set('categoria', categorySlug);
+      } else {
+        url.searchParams.delete('categoria');
+      }
+      window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+    } catch (_) {
+      // Ignora em contextos onde history.replaceState não é permitido (ex.: file://)
+    }
+  }
+
+  function applyCategoryFromUrl() {
+    const params = new URLSearchParams(window.location.search);
+    const rawCat = params.get('categoria') || params.get('category') || params.get('cat');
+    if (!rawCat) return false;
+
+    const matchedSlug = resolveCategoryFromParam(rawCat);
+    if (!matchedSlug) return false;
+
+    state.category = matchedSlug;
+    state.page = 1;
+    state.showAll = false;
+    setActiveNav('categorias');
+    return true;
+  }
+
   function escapeHtml(str) {
     return String(str || '')
       .replace(/&/g, '&amp;')
@@ -458,6 +561,7 @@
     els.searchClearBtn.hidden = true;
     els.sortSelect.value = 'popular';
     setActiveNav('inicio');
+    syncCategoryUrlParam('all');
     render();
   }
 
@@ -491,6 +595,7 @@
     state.page = 1;
     state.showAll = false;
     setActiveNav('categorias');
+    syncCategoryUrlParam(state.category);
     render();
   });
 
@@ -519,6 +624,7 @@
     state.page = 1;
     state.showAll = false;
     setActiveNav('categorias');
+    syncCategoryUrlParam(state.category);
     render();
     scrollToSection('ofertas');
   });
@@ -531,6 +637,7 @@
     els.searchInput.value = '';
     els.searchClearBtn.hidden = true;
     setActiveNav('categorias');
+    syncCategoryUrlParam(state.category);
     render();
     scrollToSection('ofertas');
   });
@@ -542,6 +649,7 @@
     state.showAll = false;
     els.sortSelect.value = 'discount-desc';
     setActiveNav('ofertas-dia');
+    syncCategoryUrlParam('all');
     render();
     scrollToSection('ofertas');
   });
@@ -602,6 +710,7 @@
     els.searchInput.value = '';
     els.searchClearBtn.hidden = true;
     setActiveNav('categorias');
+    syncCategoryUrlParam(state.category);
     render();
     scrollToSection('ofertas');
   });
@@ -650,8 +759,12 @@
       CATEGORY_MAP = new Map(CATEGORIES.map((cat) => [cat.slug, cat]));
 
       els.productsGrid.setAttribute('aria-busy', 'false');
+      const openedFilteredCategory = applyCategoryFromUrl();
       renderFooterCategories();
       render();
+      if (openedFilteredCategory) {
+        requestAnimationFrame(() => scrollToSection('categorias'));
+      }
     } catch (error) {
       console.error('Erro ao carregar produtos.json:', error);
       showLoadError(

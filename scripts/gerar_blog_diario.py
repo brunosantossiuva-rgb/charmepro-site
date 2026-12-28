@@ -701,10 +701,57 @@ def build_unique_slug(product: dict[str, Any], existing_slugs: set[str], blog_di
     return candidate
 
 
+VITRINE_CATEGORY_KEYWORDS: dict[str, set[str]] = {
+    "celulares-e-telefones": {"celular", "celulares", "smartphone", "smartphones", "telefone", "telefones", "iphone", "galaxy", "moto", "mobile", "carregador"},
+    "eletronicos-audio-e-video": {"eletronico", "eletronicos", "audio", "video", "fone", "fones", "som", "caixa", "tv", "projetor", "headset", "bluetooth"},
+    "informatica": {"informatica", "computador", "notebook", "pc", "gamer", "games", "mouse", "teclado", "monitor", "impressora", "rede", "cabo"},
+    "acessorios-para-veiculos": {"veiculo", "veiculos", "carro", "carros", "moto", "motos", "automotivo", "pneu", "bateria", "compressor", "aspirador"},
+    "eletrodomesticos": {"eletrodomestico", "eletrodomesticos", "cozinha", "casa", "air", "fryer", "ventilador", "liquidificador", "cafeteira", "microondas"},
+    "esportes-e-fitness": {"esporte", "esportes", "fitness", "suplemento", "suplementos", "creatina", "whey", "treino", "academia", "saude", "corrida"},
+}
+
+
+def resolve_vitrine_category_slug(
+    category_slug: str,
+    category_name: str = "",
+    valid_slugs: set[str] | None = None,
+) -> str:
+    """Resolve o slug da categoria na vitrine principal (ou a categoria mais similar disponível)."""
+    available = valid_slugs if valid_slugs else set(VITRINE_CATEGORY_KEYWORDS.keys())
+    norm_slug = slugify(category_slug or "", max_len=64)
+    if norm_slug in available:
+        return norm_slug
+
+    tokens = set(
+        re.findall(
+            r"[a-z0-9]{2,}",
+            unicodedata.normalize("NFKD", f"{category_slug} {category_name}").encode("ascii", "ignore").decode("ascii").lower(),
+        )
+    )
+    best_slug = "celulares-e-telefones" if "celulares-e-telefones" in available else next(iter(sorted(available)))
+    best_score = -1
+    for candidate in sorted(available):
+        cand_tokens = set(candidate.split("-")) | VITRINE_CATEGORY_KEYWORDS.get(candidate, set())
+        score = len(tokens & cand_tokens)
+        if score > best_score:
+            best_score = score
+            best_slug = candidate
+    return best_slug
+
+
+def build_vitrine_category_url(
+    category_slug: str,
+    category_name: str,
+    article_slug: str,
+    valid_slugs: set[str] | None = None,
+) -> str:
+    resolved_cat = resolve_vitrine_category_slug(category_slug, category_name, valid_slugs)
+    return f"{SITE_URL}/?categoria={resolved_cat}&utm_source=blog&utm_medium=seo&utm_campaign={article_slug}"
+
+
 def render_where_to_buy_block(
     product: dict[str, Any],
-    utm_url: str,
-    in_home_catalog: bool = True,
+    vitrine_category_url: str,
     dark: bool = False,
     heading_label: str = "Onde comprar",
 ) -> str:
@@ -725,11 +772,9 @@ def render_where_to_buy_block(
         if meta_parts
         else ""
     )
-    shipping_html = '<span class="wtb-shipping-tag">Frete Grátis</span>' if free_shipping else ""
-
-    secondary_link_html = (
-        f'<a href="{html.escape(utm_url)}" class="wtb-secondary-link">Ver também na vitrine CharmePro</a>'
-        if in_home_catalog
+    shipping_row_html = (
+        '<div class="wtb-shipping-row"><span class="wtb-shipping-tag">✓ Frete Grátis</span></div>'
+        if free_shipping
         else ""
     )
 
@@ -743,8 +788,8 @@ def render_where_to_buy_block(
                 {meta_row_html}
                 <div class="wtb-price-main">
                   <span class="wtb-price-now">{html.escape(format_brl(price))}</span>
-                  {shipping_html}
                 </div>
+                {shipping_row_html}
               </div>
               <p class="wtb-disclaimer">
                 Preço de referência atualizado. Valor, frete e estoque podem variar conforme disponibilidade no Mercado Livre.
@@ -754,7 +799,7 @@ def render_where_to_buy_block(
               <a href="{html.escape(affiliate_url)}" target="_blank" rel="sponsored noopener noreferrer" class="btn-affiliate-primary">
                 Ver preço no Mercado Livre →
               </a>
-              {secondary_link_html}
+              <a href="{html.escape(vitrine_category_url)}" class="wtb-secondary-link">Ver também na vitrine CharmePro</a>
             </div>
           </aside>"""
 
@@ -763,6 +808,7 @@ def render_article_html(
     article: dict[str, Any],
     product: dict[str, Any],
     related_articles: list[dict[str, Any]],
+    valid_category_slugs: set[str] | None = None,
 ) -> str:
     slug = article["slug"]
     cat_slug = article["categorySlug"]
@@ -772,7 +818,9 @@ def render_article_html(
     title = article["title"]
     description = article["description"]
     canonical_url = f"{SITE_URL}/blog/{slug}.html"
-    utm_url = f"{SITE_URL}/?utm_source=blog&utm_medium=seo&utm_campaign={slug}"
+    utm_url = build_vitrine_category_url(cat_slug, cat_name, slug, valid_category_slugs)
+    affiliate_url = str(product["affiliateUrl"]).strip()
+    cover_link_label = f"Ver oferta de {article['shortName']} no Mercado Livre"
     pub_date = article["publishedAt"]
     mod_date = article.get("updatedAt") or pub_date
     pub_date_br = format_date_br(pub_date)
@@ -822,9 +870,8 @@ def render_article_html(
         for idx, (criterio, prod_val, top_val, diff_val) in enumerate(comp_rows)
     )
 
-    in_home = bool(article.get("inHomeCatalog", True))
-    wtb_mid = render_where_to_buy_block(product, utm_url, in_home_catalog=in_home, dark=False, heading_label="Onde comprar")
-    wtb_end = render_where_to_buy_block(product, utm_url, in_home_catalog=in_home, dark=True, heading_label="Onde comprar com segurança")
+    wtb_mid = render_where_to_buy_block(product, utm_url, dark=False, heading_label="Onde comprar")
+    wtb_end = render_where_to_buy_block(product, utm_url, dark=True, heading_label="Onde comprar com segurança")
 
     faqs = [
         (
@@ -978,7 +1025,17 @@ def render_article_html(
 
 {alt_notice_html}
         <figure class="article-cover">
-          <img src="{html.escape(cover_img)}" alt="{html.escape(alt_text)}" loading="eager" decoding="async" />
+          <a
+            href="{html.escape(affiliate_url)}"
+            target="_blank"
+            rel="sponsored noopener noreferrer"
+            class="article-cover-link"
+            title="{html.escape(cover_link_label)}"
+            aria-label="{html.escape(cover_link_label)}"
+          >
+            <img src="{html.escape(cover_img)}" alt="{html.escape(alt_text)}" loading="eager" decoding="async" />
+            <span class="article-cover-hint" aria-hidden="true">Ver oferta no Mercado Livre ↗</span>
+          </a>
           <figcaption>{html.escape(product['title'])} — referência da categoria {html.escape(cat_name)}</figcaption>
         </figure>
 
@@ -1383,7 +1440,7 @@ def build_article_record(
         "updatedAt": today_iso,
         "createdAt": today_dt.isoformat(timespec="seconds"),
         "url": f"{SITE_URL}/blog/{slug}.html",
-        "utmUrl": f"{SITE_URL}/?utm_source=blog&utm_medium=seo&utm_campaign={slug}",
+        "utmUrl": build_vitrine_category_url(cat_slug, cat_name, slug),
     }
     if is_alternative:
         record["isAlternative"] = True
@@ -1408,6 +1465,11 @@ def run_blog_maintenance(
     index_path = blog_dir / "index.html"
 
     active_products, products_by_id = load_products(products_path)
+    valid_category_slugs = {
+        str(p.get("categorySlug") or "").strip()
+        for p in active_products
+        if str(p.get("categorySlug") or "").strip()
+    }
     db = load_articles_db(db_path)
     existing_articles: list[dict[str, Any]] = list(db["articles"])
 
@@ -1596,12 +1658,18 @@ def run_blog_maintenance(
     # 3. Renderiza HTML dos novos artigos e dos existentes marcados para refresh (usando snapshot próprio quando fora da home!)
     to_render_slugs = {a["slug"] for a in newly_created} | set(refreshed_articles)
     for art in all_articles:
+        art["utmUrl"] = build_vitrine_category_url(
+            str(art.get("categorySlug", "")),
+            str(art.get("category", "")),
+            str(art.get("slug", "")),
+            valid_category_slugs,
+        )
         if art["slug"] not in to_render_slugs:
             continue
         prod = art.get("product") if isinstance(art.get("product"), dict) else products_by_id.get(str(art["productId"]))
         if prod is None:
             continue
-        html_out = render_article_html(art, prod, all_articles)
+        html_out = render_article_html(art, prod, all_articles, valid_category_slugs)
         (blog_dir / f"{art['slug']}.html").write_text(html_out, encoding="utf-8")
         if art["slug"] in refreshed_articles:
             print(f"[ATUALIZADO] /blog/{art['slug']}.html — preço {format_brl(float(prod['price']))} | home={art.get('inHomeCatalog')}")
