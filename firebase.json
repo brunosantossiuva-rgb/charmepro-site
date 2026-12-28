@@ -10,11 +10,45 @@
       "**/.*",
       "**/node_modules/**",
       "charmepro-site.zip",
-      "referencia-layout.png"
+      "referencia-layout.png",
+      "postar_canal.py",
+      "postados_hoje.json",
+      "scripts/**",
+      "*.py",
+      "*.log",
+      "**/__pycache__/**",
+      ".whatsapp-profile/**"
     ],
     "headers": [
       {
         "source": "/produtos.json",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache, max-age=0, must-revalidate"
+          }
+        ]
+      },
+      {
+        "source": "/blog/index.html",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache, max-age=0, must-revalidate"
+          }
+        ]
+      },
+      {
+        "source": "/blog/artigos.json",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache, max-age=0, must-revalidate"
+          }
+        ]
+      },
+      {
+        "source": "/sitemap.xml",
         "headers": [
           {
             "key": "Cache-Control",

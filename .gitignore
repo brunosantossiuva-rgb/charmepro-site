@@ -10,7 +10,12 @@ ui-debug.log
 *-firebase-adminsdk-*.json
 service-account*.json
 
-# Sistema operacional
+# Sistema operacional e automação local do WhatsApp
 .DS_Store
 Thumbs.db
 desktop.ini
+postados_hoje.json
+.whatsapp-profile/
+__pycache__/
+*.pyc
+*.log
