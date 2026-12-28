@@ -650,53 +650,76 @@ def pick_next_products(
     active_products: list[dict[str, Any]],
     existing_articles: list[dict[str, Any]],
     count: int,
+    new_catalog_ids: set[str] | None = None,
 ) -> list[dict[str, Any]]:
     published_ids = {str(a.get("productId", "")) for a in existing_articles}
     candidates = [p for p in active_products if str(p.get("productId", "")) not in published_ids]
     if not candidates or count <= 0:
         return []
 
-    candidates.sort(key=product_priority_score, reverse=True)
-    recent_cats = [str(a.get("categorySlug", "")) for a in existing_articles[:3]]
+    new_ids = new_catalog_ids or set()
+    cat_article_counts: dict[str, int] = {}
+    for a in existing_articles:
+        cs = str(a.get("categorySlug", ""))
+        cat_article_counts[cs] = cat_article_counts.get(cs, 0) + 1
+
+    # Prioriza produtos novos no produtos.json e melhor score por categoria
+    candidates.sort(
+        key=lambda p: (
+            1 if str(p.get("productId", "")) in new_ids else 0,
+            product_priority_score(p),
+        ),
+        reverse=True,
+    )
+
     picked: list[dict[str, Any]] = []
-    picked_cats: set[str] = set()
+    picked_ids: set[str] = set()
 
-    for p in candidates:
-        if len(picked) >= count:
+    # Rodadas balanceadas priorizando categorias com menos artigos publicados (1 por categoria por rodada)
+    while len(picked) < count:
+        round_cats: set[str] = set()
+        # Ordena categorias disponíveis priorizando: 1) categorias com produto NOVO no catálogo, 2) menor número de artigos
+        cats_with_new = {
+            str(p.get("categorySlug", ""))
+            for p in candidates
+            if str(p.get("productId", "")) in new_ids and str(p.get("productId", "")) not in picked_ids
+        }
+        available_cats = sorted(
+            {str(p.get("categorySlug", "")) for p in candidates if str(p.get("productId", "")) not in picked_ids},
+            key=lambda c: (0 if c in cats_with_new else 1, cat_article_counts.get(c, 0), c),
+        )
+        added_this_round = False
+        for cat in available_cats:
+            if len(picked) >= count:
+                break
+            if cat in round_cats:
+                continue
+            for p in candidates:
+                pid = str(p.get("productId", ""))
+                if pid in picked_ids or str(p.get("categorySlug", "")) != cat:
+                    continue
+                picked.append(p)
+                picked_ids.add(pid)
+                round_cats.add(cat)
+                cat_article_counts[cat] = cat_article_counts.get(cat, 0) + 1
+                added_this_round = True
+                break
+        if not added_this_round:
             break
-        cat = str(p.get("categorySlug", ""))
-        if cat not in picked_cats and cat not in recent_cats:
-            picked.append(p)
-            picked_cats.add(cat)
-
-    for p in candidates:
-        if len(picked) >= count:
-            break
-        if p in picked:
-            continue
-        cat = str(p.get("categorySlug", ""))
-        if cat not in picked_cats:
-            picked.append(p)
-            picked_cats.add(cat)
-
-    for p in candidates:
-        if len(picked) >= count:
-            break
-        if p not in picked:
-            picked.append(p)
 
     return picked
 
 
 def build_unique_slug(product: dict[str, Any], existing_slugs: set[str], blog_dir: Path = BLOG_DIR) -> str:
+    reserved = existing_slugs | {s["hubSlug"] for s in CATEGORY_HUB_SPECS} | {c["slug"] for c in COMPARATIVE_GUIDE_SPECS}
     base = slugify(clean_short_name(product["title"], 50))
     candidate = f"{base}-guia-de-compra"
-    if candidate not in existing_slugs and not (blog_dir / f"{candidate}.html").exists():
+    if candidate not in reserved and not (blog_dir / f"{candidate}.html").exists():
         return candidate
     pid = str(product["productId"]).lower()
     candidate = f"{base}-{pid}"
     idx = 2
-    while candidate in existing_slugs or (blog_dir / f"{candidate}.html").exists():
+    while candidate in reserved or (blog_dir / f"{candidate}.html").exists():
         candidate = f"{base}-{pid}-{idx}"
         idx += 1
     return candidate
@@ -1581,12 +1604,14 @@ def render_article_html(
   <meta property="og:site_name" content="CharmePro" />
   <meta property="og:title" content="{html.escape(title)}" />
   <meta property="og:description" content="{html.escape(description)}" />
-  <meta property="og:image" content="{html.escape(cover_img)}" />
+  <meta property="og:image" content="{OG_COVER_URL}" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
   <meta property="og:url" content="{html.escape(canonical_url)}" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="{html.escape(title)}" />
   <meta name="twitter:description" content="{html.escape(description)}" />
-  <meta name="twitter:image" content="{html.escape(cover_img)}" />
+  <meta name="twitter:image" content="{OG_COVER_URL}" />
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -2837,51 +2862,34 @@ def render_sitemap_xml(articles: list[dict[str, Any]], today_iso: str) -> str:
         key=lambda a: (a.get("publishedAt", ""), a.get("createdAt", ""), a.get("slug", "")),
         reverse=True,
     )
-    urls = [
-        f"""  <url>
-    <loc>{SITE_URL}/</loc>
-    <lastmod>{today_iso}</lastmod>
-    <changefreq>daily</changefreq>
-    <priority>1.0</priority>
-  </url>""",
-        f"""  <url>
-    <loc>{SITE_URL}/blog/</loc>
-    <lastmod>{today_iso}</lastmod>
-    <changefreq>daily</changefreq>
-    <priority>0.9</priority>
-  </url>""",
-    ]
+    urls: list[str] = []
+    seen_locs: set[str] = set()
+
+    def add_url(loc: str, lastmod: str, changefreq: str, priority: str) -> None:
+        if loc in seen_locs:
+            return
+        seen_locs.add(loc)
+        urls.append(
+            f"""  <url>
+    <loc>{html.escape(loc)}</loc>
+    <lastmod>{html.escape(lastmod)}</lastmod>
+    <changefreq>{changefreq}</changefreq>
+    <priority>{priority}</priority>
+  </url>"""
+        )
+
+    add_url(f"{SITE_URL}/", today_iso, "daily", "1.0")
+    add_url(f"{SITE_URL}/blog/", today_iso, "daily", "0.9")
 
     for spec in CATEGORY_HUB_SPECS:
-        urls.append(
-            f"""  <url>
-    <loc>{SITE_URL}/blog/{html.escape(spec['hubSlug'])}.html</loc>
-    <lastmod>{today_iso}</lastmod>
-    <changefreq>weekly</changefreq>
-    <priority>0.85</priority>
-  </url>"""
-        )
+        add_url(f"{SITE_URL}/blog/{spec['hubSlug']}.html", today_iso, "weekly", "0.85")
 
     for comp in COMPARATIVE_GUIDE_SPECS:
-        urls.append(
-            f"""  <url>
-    <loc>{SITE_URL}/blog/{html.escape(comp['slug'])}.html</loc>
-    <lastmod>{today_iso}</lastmod>
-    <changefreq>weekly</changefreq>
-    <priority>0.88</priority>
-  </url>"""
-        )
+        add_url(f"{SITE_URL}/blog/{comp['slug']}.html", today_iso, "weekly", "0.88")
 
     for a in ordered:
         lastmod = a.get("updatedAt") or a.get("publishedAt") or today_iso
-        urls.append(
-            f"""  <url>
-    <loc>{SITE_URL}/blog/{html.escape(a['slug'])}.html</loc>
-    <lastmod>{html.escape(lastmod)}</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.8</priority>
-  </url>"""
-        )
+        add_url(f"{SITE_URL}/blog/{a['slug']}.html", lastmod, "monthly", "0.8")
 
     body = "\n".join(urls)
     return f"""<?xml version="1.0" encoding="UTF-8"?>
@@ -2907,6 +2915,7 @@ def build_article_record(
     today_dt: datetime,
     is_alternative: bool = False,
     replaced_title: str = "",
+    fixed: bool = False,
 ) -> dict[str, Any]:
     cat_slug = str(product.get("categorySlug", ""))
     cat_name = str(product.get("category", "Ofertas"))
@@ -2941,6 +2950,7 @@ def build_article_record(
         "affiliateUrl": str(product["affiliateUrl"]).strip(),
         "image": str(product["image"]),
         "inHomeCatalog": True,
+        "fixed": fixed,
         "product": snapshot_product(product),
         "publishedAt": today_iso,
         "updatedAt": today_iso,
@@ -2956,11 +2966,13 @@ def build_article_record(
 
 
 def run_blog_maintenance(
-    count: int = 3,
+    count: int = 6,
     audit: bool = True,
     refresh_existing: bool = False,
     replace_unavailable: bool = True,
     requested_product_id: str | None = None,
+    max_per_day: int = 6,
+    respect_daily_cap: bool = False,
     products_path: Path = PRODUCTS_PATH,
     blog_dir: Path = BLOG_DIR,
     sitemap_path: Path = SITEMAP_PATH,
@@ -2978,6 +2990,11 @@ def run_blog_maintenance(
     }
     db = load_articles_db(db_path)
     existing_articles: list[dict[str, Any]] = list(db["articles"])
+    prev_known_ids = set(db.get("knownCatalogIds") or [])
+    current_catalog_ids = set(products_by_id.keys())
+    new_catalog_ids = (current_catalog_ids - prev_known_ids) if prev_known_ids else set()
+    if new_catalog_ids:
+        print(f"[CATÁLOGO] Detectados {len(new_catalog_ids)} produtos novos em produtos.json.")
 
     today_dt = now_brasilia()
     today_iso = today_dt.strftime("%Y-%m-%d")
@@ -2986,27 +3003,33 @@ def run_blog_maintenance(
     refreshed_articles: list[str] = []
     kept_articles: list[dict[str, Any]] = []
 
-    # 1. Manutenção dos artigos fixos do blog (SEPARADO da rotação da página inicial)
-    #    - Se o produto saiu da home (produtos.json), o artigo PERMANECE publicado com seu snapshot fixo.
-    #    - Se o produto está na home e ativo, atualizamos preço, desconto, imagem e affiliateUrl.
-    #    - Só substituímos o produto no mesmo slug se o anúncio estiver realmente indisponível/fora do ar.
+    # 1. Manutenção e sincronização dos artigos publicados:
+    #    - Artigos FIXOS (`fixed: true`): nunca são apagados nem trocados por rotação da home;
+    #      atualizam preço/desconto/link se ativos em produtos.json, ou preservam snapshot fixo.
+    #    - Artigos DINÂMICOS (`fixed: false`): sincronizam preço/desconto/link/frete; se o produto
+    #      for removido ou desativado em produtos.json, substituem no mesmo slug pelo melhor equivalente.
     if audit:
         used_ids = {str(a.get("productId", "")) for a in existing_articles}
 
         for art in existing_articles:
+            # Preserva explicitamente os artigos já publicados anteriormente como fixos
+            if "fixed" not in art:
+                art["fixed"] = True
+            is_fixed = bool(art.get("fixed"))
             pid = str(art.get("productId", ""))
             slug = str(art.get("slug", ""))
             home_prod = products_by_id.get(pid)
             stored_prod = art.get("product") if isinstance(art.get("product"), dict) else None
 
             if home_prod is not None:
-                # Produto ainda consta em produtos.json — verifica se o anúncio foi marcado indisponível/sem link
                 home_unavail, reason = is_listing_marked_unavailable(home_prod)
                 if not home_unavail:
-                    # Sincroniza preço, desconto, imagem e link de afiliado da conta
                     old_price = art.get("price")
+                    old_orig = art.get("originalPrice")
                     old_disc = art.get("discountPercent")
                     old_aff = art.get("affiliateUrl")
+                    old_img = art.get("image")
+                    old_ship = stored_prod.get("freeShipping") if isinstance(stored_prod, dict) else None
                     was_in_home = art.get("inHomeCatalog")
 
                     art["price"] = float(home_prod["price"])
@@ -3019,8 +3042,11 @@ def run_blog_maintenance(
 
                     changed = (
                         old_price != art["price"]
+                        or old_orig != art["originalPrice"]
                         or old_disc != art["discountPercent"]
                         or old_aff != art["affiliateUrl"]
+                        or old_img != art["image"]
+                        or old_ship != bool(home_prod.get("freeShipping"))
                         or was_in_home is not True
                         or stored_prod is None
                     )
@@ -3029,8 +3055,18 @@ def run_blog_maintenance(
                         refreshed_articles.append(slug)
                     kept_articles.append(art)
                 else:
-                    # Anúncio realmente indisponível/fora do ar: substitui pelo melhor equivalente da categoria
-                    # mantendo o mesmo slug SEO intacto!
+                    if is_fixed:
+                        # Produto fixo nunca é removido nem sobrescrito por falha temporária de campo; mantém snapshot se válido
+                        stored_unavail, _ = is_listing_marked_unavailable(stored_prod)
+                        if not stored_unavail and stored_prod is not None:
+                            art["inHomeCatalog"] = False
+                            if refresh_existing or not (blog_dir / f"{slug}.html").exists():
+                                art["updatedAt"] = today_iso
+                                refreshed_articles.append(slug)
+                            kept_articles.append(art)
+                            print(f"[MANTIDO FIXO NO BLOG] /blog/{slug}.html ({pid}) — protegido contra alteração ({reason}).")
+                            continue
+
                     sim = find_similar_product(
                         category_slug=str(art.get("categorySlug", "")),
                         reference_title=str(art.get("shortName") or art.get("title") or ""),
@@ -3063,9 +3099,8 @@ def run_blog_maintenance(
                         print(f"[AVISO] /blog/{slug}.html ({pid}) indisponível ({reason}) e sem substituto disponível na categoria.")
                     kept_articles.append(art)
             else:
-                # Produto saiu da rotação da página inicial (produtos.json), mas o artigo do blog é FIXO!
                 stored_unavail, reason = is_listing_marked_unavailable(stored_prod)
-                if not stored_unavail and stored_prod is not None:
+                if is_fixed and not stored_unavail and stored_prod is not None:
                     was_in_home = art.get("inHomeCatalog", True)
                     art["inHomeCatalog"] = False
                     if refresh_existing or was_in_home is True or not (blog_dir / f"{slug}.html").exists():
@@ -3074,7 +3109,7 @@ def run_blog_maintenance(
                     kept_articles.append(art)
                     print(f"[MANTIDO FIXO NO BLOG] /blog/{slug}.html ({pid}) — fora da rotação da home, link de afiliado preservado.")
                 else:
-                    # Snapshot ausente ou marcado indisponível: substitui pelo melhor equivalente da mesma categoria
+                    # Produto dinâmico removido de produtos.json (ou snapshot inválido): atualiza para melhor equivalente ativo
                     sim = find_similar_product(
                         category_slug=str(art.get("categorySlug", "")),
                         reference_title=str(art.get("shortName") or art.get("title") or ""),
@@ -3098,11 +3133,16 @@ def run_blog_maintenance(
                         art["product"] = snapshot_product(sim)
                         art["updatedAt"] = today_iso
                         refreshed_articles.append(slug)
-                        substituted_articles.append({"slug": slug, "oldId": pid, "newId": sim["productId"], "reason": reason})
+                        substituted_articles.append({"slug": slug, "oldId": pid, "newId": sim["productId"], "reason": "removido de produtos.json"})
                         print(
-                            f"[SUBSTITUÍDO NO MESMO SLUG] /blog/{slug}.html: {pid} ({reason}) -> "
+                            f"[SINCRONIZADO DINÂMICO] /blog/{slug}.html: {pid} saiu do catálogo -> "
                             f"{sim['productId']} ({sim['title'][:50]})"
                         )
+                    elif not stored_unavail and stored_prod is not None:
+                        art["inHomeCatalog"] = False
+                        if refresh_existing:
+                            art["updatedAt"] = today_iso
+                            refreshed_articles.append(slug)
                     kept_articles.append(art)
     else:
         kept_articles = existing_articles
@@ -3141,10 +3181,19 @@ def run_blog_maintenance(
                     f"gerado /blog/{new_slug}.html com {sim['productId']}"
                 )
 
-    # 2. Geração incremental de N novos artigos (escolhendo sempre o melhor produto confiável por categoria)
+    # 2. Geração incremental de até 6 novos artigos/dia (priorizando produtos novos em produtos.json e equilibrando categorias)
+    effective_count = max(0, count)
+    if respect_daily_cap and max_per_day > 0:
+        created_today_dynamic = sum(
+            1 for a in kept_articles if a.get("publishedAt") == today_iso and not a.get("fixed")
+        )
+        remaining_today = max(0, max_per_day - created_today_dynamic)
+        effective_count = min(effective_count, remaining_today)
+        print(f"[COTA DIÁRIA] publicados_hoje_dinamicos={created_today_dynamic}/{max_per_day} | lote_agora={effective_count}")
+
     all_so_far = newly_created + kept_articles
-    if count > 0:
-        selected = pick_next_products(active_products, all_so_far, count)
+    if effective_count > 0:
+        selected = pick_next_products(active_products, all_so_far, effective_count, new_catalog_ids=new_catalog_ids)
         for offset, prod in enumerate(selected):
             new_slug = build_unique_slug(prod, existing_slugs, blog_dir)
             if (blog_dir / f"{new_slug}.html").exists():
@@ -3154,6 +3203,7 @@ def run_blog_maintenance(
                 slug=new_slug,
                 title_index=len(all_so_far) + offset,
                 today_dt=today_dt + timedelta(seconds=offset + 10),
+                fixed=False,
             )
             existing_slugs.add(new_slug)
             newly_created.append(rec)
@@ -3183,12 +3233,14 @@ def run_blog_maintenance(
         html_out = render_article_html(art, prod, all_articles, valid_category_slugs)
         (blog_dir / f"{art['slug']}.html").write_text(html_out, encoding="utf-8")
         if art["slug"] in refreshed_articles:
-            print(f"[ATUALIZADO] /blog/{art['slug']}.html — preço {format_brl(float(prod['price']))} | home={art.get('inHomeCatalog')}")
+            print(f"[ATUALIZADO] /blog/{art['slug']}.html — preço {format_brl(float(prod['price']))} | fixed={art.get('fixed')} | home={art.get('inHomeCatalog')}")
 
-    # 4. Salva blog/artigos.json, gera os 6 hubs estáticos de categoria e regenera blog/index.html, sitemap.xml e robots.txt
+    # 4. Salva blog/artigos.json, gera os 6 hubs estáticos de categoria, os 3 comparativos e regenera blog/index.html, sitemap.xml e robots.txt
     db["site"] = "CharmePro"
     db["updatedAt"] = today_iso
     db["total"] = len(all_articles)
+    db["dailyTarget"] = max_per_day
+    db["knownCatalogIds"] = sorted(current_catalog_ids)
     db["articles"] = all_articles
     save_articles_db(db, db_path)
 
@@ -3211,30 +3263,42 @@ def run_blog_maintenance(
         "refreshed": len(refreshed_articles),
         "created": len(newly_created),
         "total": len(all_articles),
+        "newCatalogDetected": len(new_catalog_ids),
     }
     print(
-        f"RESUMO MANUTENÇÃO/GERAÇÃO: substituidos={summary['substituted']} | "
-        f"atualizados={summary['refreshed']} | novos={summary['created']} | "
-        f"total_fixos={summary['total']}"
+        f"RESUMO MANUTENÇÃO/GERAÇÃO: novos_catalogo={summary['newCatalogDetected']} | "
+        f"substituidos={summary['substituted']} | atualizados={summary['refreshed']} | "
+        f"novos_artigos={summary['created']} | total_artigos={summary['total']}"
     )
     return summary
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Gera e audita artigos SEO incrementais em /blog/ a partir de produtos.json."
+        description="Gera e audita artigos SEO incrementais (até 6/dia) em /blog/ a partir de produtos.json."
     )
     parser.add_argument(
         "--count",
         type=int,
-        default=3,
-        help="Quantidade de novos artigos incrementais a gerar (use 0 para apenas auditar/atualizar).",
+        default=6,
+        help="Quantidade de novos artigos incrementais a gerar (padrão: 6; use 0 para apenas auditar/atualizar).",
+    )
+    parser.add_argument(
+        "--max-per-day",
+        type=int,
+        default=6,
+        help="Teto diário de novos artigos dinâmicos quando --respect-daily-cap estiver ativo (padrão: 6).",
+    )
+    parser.add_argument(
+        "--respect-daily-cap",
+        action="store_true",
+        help="Respeita o teto --max-per-day de novos artigos dinâmicos no dia atual.",
     )
     parser.add_argument(
         "--audit",
         action="store_true",
         default=True,
-        help="Audita artigos existentes contra produtos.json removendo itens fora de linha (ativo por padrão).",
+        help="Sincroniza artigos existentes com produtos.json protegendo artigos fixos (ativo por padrão).",
     )
     parser.add_argument(
         "--no-audit",
@@ -3252,7 +3316,7 @@ def parse_args() -> argparse.Namespace:
         action="store_false",
         dest="replace_unavailable",
         default=True,
-        help="Quando um item estiver fora de linha, apenas remove sem gerar alternativa equivalente.",
+        help="Desativa substituição automática de itens dinâmicos indisponíveis.",
     )
     parser.add_argument(
         "--product-id",
@@ -3275,6 +3339,8 @@ def main() -> int:
         refresh_existing=args.refresh_existing,
         replace_unavailable=args.replace_unavailable,
         requested_product_id=args.product_id,
+        max_per_day=max(1, args.max_per_day),
+        respect_daily_cap=args.respect_daily_cap,
     )
     return 0
 

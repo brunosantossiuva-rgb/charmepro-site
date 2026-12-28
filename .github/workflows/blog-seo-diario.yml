@@ -2,14 +2,20 @@ name: Gerar Blog SEO Diário e Publicar no Firebase
 
 on:
   schedule:
-    # Todos os dias às 09:00 (horário de Brasília / UTC-3 = 12:00 UTC)
+    # Todos os dias às 09:00 (horário de Brasília / UTC-3 = 12:00 UTC) — até 6 artigos/dia
     - cron: '0 12 * * *'
+  push:
+    branches:
+      - main
+    paths:
+      # Sincroniza automaticamente hubs, comparativos e artigos dinâmicos quando produtos.json muda
+      - 'produtos.json'
   workflow_dispatch:
     inputs:
       count:
-        description: 'Quantidade de novos artigos SEO a gerar nesta execução'
+        description: 'Quantidade de novos artigos SEO a gerar nesta execução (padrão: 6)'
         required: false
-        default: '3'
+        default: '6'
         type: string
 
 permissions:
@@ -33,11 +39,16 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Atualizar artigos fixos do blog e gerar novos artigos SEO incrementais
+      - name: Sincronizar catálogo (produtos novos/trocas) e gerar até 6 artigos SEO/dia
         env:
-          ARTICLE_COUNT: ${{ github.event.inputs.count || '3' }}
+          ARTICLE_COUNT: ${{ github.event.inputs.count || '6' }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
-          python3 scripts/gerar_blog_diario.py --audit --refresh-existing --count "${ARTICLE_COUNT}"
+          if [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
+            python3 scripts/gerar_blog_diario.py --audit --refresh-existing --count "${ARTICLE_COUNT}" --max-per-day 6
+          else
+            python3 scripts/gerar_blog_diario.py --audit --refresh-existing --count "${ARTICLE_COUNT}" --max-per-day 6 --respect-daily-cap
+          fi
 
       - name: Verificar alterações geradas
         id: git_check
@@ -48,13 +59,13 @@ jobs:
             echo "has_changes=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Commit e push dos novos artigos na branch main
+      - name: Commit e push dos novos artigos e sincronizações na branch main
         if: steps.git_check.outputs.has_changes == 'true'
         run: |
           git config user.name "CharmePro Blog Bot"
           git config user.email "brunosantossiuva-rgb@users.noreply.github.com"
           git add blog/ sitemap.xml robots.txt
-          git commit -m "chore(blog): publicar novos artigos SEO diarios"
+          git commit -m "chore(blog): sincronizar catalogo e publicar ate 6 artigos SEO diarios"
           git push origin HEAD:main
 
       - name: Deploy atualizado no Firebase Hosting (live)
