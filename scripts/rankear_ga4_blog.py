@@ -61,35 +61,24 @@ SESSIONS_COL_CANDIDATES = (
     "sessions",
     "sessoes engajadas",
     "engaged sessions",
-    "visualizacoes",
-    "views",
-    "exibicoes de pagina",
-    "usuarios ativos",
-    "active users",
-    "users",
-    "usuarios",
 )
 
-CLICKS_COL_CANDIDATES = (
+DIRECT_AFFILIATE_CLICK_CANDIDATES = (
     "affiliate_click",
     "affiliate clicks",
     "cliques de afiliado",
+)
+
+EVENT_COUNT_COL_CANDIDATES = (
     "contagem de eventos",
     "event count",
-    "eventos principais",
-    "key events",
-    "conversoes",
-    "conversions",
     "eventos",
-    "clicks",
-    "cliques",
+    "events",
 )
 
 EVENT_NAME_COL_CANDIDATES = (
     "nome do evento",
     "event name",
-    "evento",
-    "event",
 )
 
 
@@ -170,13 +159,20 @@ def classify_blog_path(path: str) -> str | None:
     return None
 
 
-def find_column(headers: list[str], candidates: tuple[str, ...], exclude: set[str] | None = None) -> str | None:
+def find_column(
+    headers: list[str],
+    candidates: tuple[str, ...],
+    exclude: set[str] | None = None,
+    exact_only: bool = False,
+) -> str | None:
     excl = exclude or set()
     norm_map = {h: norm_header(h) for h in headers if h not in excl}
     for cand in candidates:
         for orig, nh in norm_map.items():
             if nh == cand:
                 return orig
+    if exact_only:
+        return None
     for cand in candidates:
         for orig, nh in norm_map.items():
             if cand in nh:
@@ -215,14 +211,46 @@ def load_ga4_csv(csv_path: Path) -> list[dict[str, Any]]:
         raise ValueError("Cabeçalho CSV não encontrado.")
 
     page_col = find_column(headers, PAGE_COL_CANDIDATES)
-    sessions_col = find_column(headers, SESSIONS_COL_CANDIDATES, exclude={page_col} if page_col else set())
-    clicks_col = find_column(headers, CLICKS_COL_CANDIDATES, exclude={c for c in (page_col, sessions_col) if c})
-    event_col = find_column(headers, EVENT_NAME_COL_CANDIDATES, exclude={c for c in (page_col, sessions_col, clicks_col) if c})
+    sessions_col = find_column(headers, SESSIONS_COL_CANDIDATES, exclude={page_col} if page_col else set(), exact_only=True)
+    event_col = find_column(
+        headers,
+        EVENT_NAME_COL_CANDIDATES,
+        exclude={c for c in (page_col, sessions_col) if c},
+        exact_only=True,
+    )
+    direct_clicks_col = find_column(
+        headers,
+        DIRECT_AFFILIATE_CLICK_CANDIDATES,
+        exclude={c for c in (page_col, sessions_col, event_col) if c},
+    )
+    event_count_col = (
+        find_column(
+            headers,
+            EVENT_COUNT_COL_CANDIDATES,
+            exclude={c for c in (page_col, sessions_col, event_col) if c},
+            exact_only=True,
+        )
+        if event_col
+        else None
+    )
+    clicks_col = direct_clicks_col or event_count_col
 
+    missing: list[str] = []
     if not page_col:
-        raise ValueError(f"Coluna de caminho da página não identificada. Cabeçalhos encontrados: {headers}")
-    if not sessions_col and not clicks_col:
-        raise ValueError(f"Colunas de sessões e affiliate_click não identificadas. Cabeçalhos: {headers}")
+        missing.append("Caminho da página (Page path)")
+    if not sessions_col:
+        missing.append("Sessões (Sessions)")
+    if not direct_clicks_col and not (event_col and event_count_col):
+        missing.append("affiliate_click (ou Nome do evento + Contagem de eventos)")
+
+    if missing:
+        raise ValueError(
+            "CSV incompatível — colunas obrigatórias ausentes: "
+            + ", ".join(missing)
+            + f". Cabeçalhos encontrados: {headers}. "
+            + "Exporte via GA4 Explorar com: [Caminho da página, Sessões, affiliate_click] "
+            + "ou [Caminho da página, Nome do evento, Sessões, Contagem de eventos]."
+        )
 
     agg: dict[str, dict[str, Any]] = {}
 
@@ -460,7 +488,18 @@ def main() -> int:
     try:
         rows = load_ga4_csv(csv_path)
     except ValueError as exc:
-        print(f"ERRO ao processar CSV do GA4: {exc}", file=sys.stderr)
+        print(f"ERRO ao processar CSV do GA4 (ranking anterior preservado): {exc}", file=sys.stderr)
+        return 1
+
+    total_sessions = sum(r["sessions"] for r in rows)
+    total_clicks = sum(r["clicks"] for r in rows)
+    if not rows or total_sessions <= 0 or total_clicks <= 0:
+        print(
+            f"AVISO: CSV '{csv_path.name}' não possui dados válidos de conversão para /blog/ "
+            f"(páginas={len(rows)}, sessões={total_sessions:.0f}, affiliate_click={total_clicks:.0f}). "
+            "Arquivo logs/ranking_ga4_ultimo.md NÃO foi sobrescrito com zeros.",
+            file=sys.stderr,
+        )
         return 1
 
     fixed_slugs = load_fixed_slugs(ROOT_DIR)
