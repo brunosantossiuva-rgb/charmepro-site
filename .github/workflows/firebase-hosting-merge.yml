@@ -13,6 +13,14 @@ jobs:
       - name: Checkout do repositório
         uses: actions/checkout@v4
 
+      - name: Configurar Python 3
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Validar integridade de produtos.json antes do deploy
+        run: python3 scripts/validar_produtos.py --path produtos.json
+
       - name: Deploy no Firebase Hosting (live)
         uses: FirebaseExtended/action-hosting-deploy@v0
         with:

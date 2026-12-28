@@ -33,8 +33,10 @@ import argparse
 import html
 import json
 import math
+import os
 import re
 import sys
+import tempfile
 import unicodedata
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -44,6 +46,9 @@ SITE_URL = "https://charmepro.com.br"
 OG_COVER_URL = f"{SITE_URL}/assets/og-cover.png"
 GA4_ID = "G-5V9TD7VLM9"
 BRASILIA_TZ = timezone(timedelta(hours=-3))
+MIN_SAFE_CATALOG_PRODUCTS = 30
+MIN_SAFE_CATEGORIES = 6
+MELI_AFFILIATE_RE = re.compile(r"^https://meli\.la/[A-Za-z0-9]+$")
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 PRODUCTS_PATH = ROOT_DIR / "produtos.json"
@@ -297,17 +302,23 @@ def format_date_br(iso_date: str) -> str:
         return iso_date
 
 
+def is_valid_affiliate_url(url: Any) -> bool:
+    """Exige link curto real de afiliado do Mercado Livre (https://meli.la/...)."""
+    return bool(MELI_AFFILIATE_RE.match(str(url or "").strip()))
+
+
 def is_listing_marked_unavailable(product: dict[str, Any] | None) -> tuple[bool, str]:
     """
     Detecta se um produto está explicitamente marcado como indisponível/fora do ar
-    ou sem link de afiliado válido. (Sair da rotação da home NÃO significa indisponível.)
+    ou sem link de afiliado válido (`https://meli.la/...`).
+    (Sair da rotação da home NÃO significa indisponível.)
     """
     if not isinstance(product, dict):
         return True, "dados do produto ausentes"
 
     url = str(product.get("affiliateUrl") or "").strip()
-    if not re.match(r"^https?://[^\s]+$", url):
-        return True, "sem link de afiliado válido"
+    if not is_valid_affiliate_url(url):
+        return True, "sem link de afiliado meli.la válido"
 
     try:
         price = float(product.get("price") or 0)
@@ -583,17 +594,37 @@ def product_priority_score(product: dict[str, Any]) -> float:
 def load_products(products_path: Path = PRODUCTS_PATH) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
     if not products_path.exists():
         raise FileNotFoundError(f"Arquivo não encontrado: {products_path}")
-    data = json.loads(products_path.read_text(encoding="utf-8"))
+    raw_text = products_path.read_text(encoding="utf-8").strip()
+    if not raw_text:
+        raise ValueError(f"Catálogo vazio em {products_path}; abortando para preservar artigos e links fixos.")
+    try:
+        data = json.loads(raw_text)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"JSON inválido em {products_path}: {exc}; abortando para preservar blog.") from exc
+
     raw_list = data if isinstance(data, list) else data.get("products", [])
+    if not isinstance(raw_list, list) or not raw_list:
+        raise ValueError(f"Lista 'products' ausente ou vazia em {products_path}; abortando com segurança.")
+
     by_id: dict[str, dict[str, Any]] = {}
     active_list: list[dict[str, Any]] = []
     for p in raw_list:
+        if not isinstance(p, dict):
+            continue
         pid = str(p.get("productId") or "").strip()
         if pid:
             by_id[pid] = p
         ok, _ = is_product_active(p)
         if ok:
             active_list.append(p)
+
+    active_cats = {str(p.get("categorySlug") or "").strip() for p in active_list if str(p.get("categorySlug") or "").strip()}
+    if len(active_list) < MIN_SAFE_CATALOG_PRODUCTS or len(active_cats) < MIN_SAFE_CATEGORIES:
+        raise ValueError(
+            f"Catálogo degradado ({len(active_list)} produtos ativos em {len(active_cats)} categorias; "
+            f"mínimo seguro: {MIN_SAFE_CATALOG_PRODUCTS} produtos e {MIN_SAFE_CATEGORIES} categorias). "
+            "Execução abortada para preservar artigos fixos, hubs e links de afiliado."
+        )
     return active_list, by_id
 
 
@@ -608,7 +639,19 @@ def load_articles_db(db_path: Path = ARTICLES_DB_PATH) -> dict[str, Any]:
 
 def save_articles_db(db: dict[str, Any], db_path: Path = ARTICLES_DB_PATH) -> None:
     db_path.parent.mkdir(parents=True, exist_ok=True)
-    db_path.write_text(json.dumps(db, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    serialized = json.dumps(db, ensure_ascii=False, indent=2) + "\n"
+    fd, tmp_name = tempfile.mkstemp(prefix=".artigos_tmp_", suffix=".json", dir=str(db_path.parent))
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(serialized)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_path, db_path)
+    except Exception:
+        if tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+        raise
 
 
 def find_similar_product(

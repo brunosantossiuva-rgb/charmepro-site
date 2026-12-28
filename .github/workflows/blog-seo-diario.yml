@@ -39,6 +39,9 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Validar integridade de produtos.json antes de gerar o blog
+        run: python3 scripts/validar_produtos.py --path produtos.json
+
       - name: Sincronizar catálogo (produtos novos/trocas) e gerar até 6 artigos SEO/dia
         env:
           ARTICLE_COUNT: ${{ github.event.inputs.count || '6' }}
