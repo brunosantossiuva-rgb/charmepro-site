@@ -1,0 +1,31 @@
+{
+  "site": "CharmePro",
+  "createdAt": "2026-12-28T02:05:17-03:00",
+  "totalFixed": 3,
+  "articles": [
+    {
+      "slug": "creatina-monohidratada-1kg-100-pura-dark-lab-guia-de-compra",
+      "productId": "MLB25929487",
+      "title": "Creatina Monohidratada 1kg 100% Pura - Dark Lab: guia de compra e comparativo",
+      "shortName": "Creatina Monohidratada 1kg 100% Pura - Dark Lab",
+      "categorySlug": "esportes-e-fitness",
+      "affiliateUrl": "https://meli.la/1qW1HwN"
+    },
+    {
+      "slug": "fone-de-ouvido-soundcore-by-anker-p20i-graves-guia-de-compra",
+      "productId": "MLB24028629",
+      "title": "Fone De Ouvido Soundcore by Anker P20i Graves Poderosos vale a pena? Pontos fortes, cuidados e comparativo",
+      "shortName": "Fone De Ouvido Soundcore by Anker P20i Graves Poderosos",
+      "categorySlug": "eletronicos-audio-e-video",
+      "affiliateUrl": "https://meli.la/2pd8khb"
+    },
+    {
+      "slug": "smartphone-motorola-moto-g06-256gb-4gb-ram-guia-de-compra",
+      "productId": "MLB55762063",
+      "title": "Smartphone Motorola Moto G06 - 256gb 4gb Ram e Camera: guia de compra e comparativo",
+      "shortName": "Smartphone Motorola Moto G06 - 256gb 4gb Ram e Camera",
+      "categorySlug": "celulares-e-telefones",
+      "affiliateUrl": "https://meli.la/2xS2XsH"
+    }
+  ]
+}
