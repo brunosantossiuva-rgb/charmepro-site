@@ -41,6 +41,7 @@ from pathlib import Path
 from typing import Any
 
 SITE_URL = "https://charmepro.com.br"
+OG_COVER_URL = f"{SITE_URL}/assets/og-cover.png"
 GA4_ID = "G-5V9TD7VLM9"
 BRASILIA_TZ = timezone(timedelta(hours=-3))
 
@@ -774,14 +775,389 @@ def is_description_broken(desc: str) -> bool:
     return False
 
 
-VITRINE_CATEGORY_HUBS: list[tuple[str, str]] = [
-    ("celulares-e-telefones", "Celulares e Telefones"),
-    ("eletronicos-audio-e-video", "Eletrônicos, Áudio e Vídeo"),
-    ("informatica", "Informática"),
-    ("acessorios-para-veiculos", "Acessórios para Veículos"),
-    ("eletrodomesticos", "Eletrodomésticos"),
-    ("esportes-e-fitness", "Esportes e Fitness"),
+CATEGORY_HUB_SPECS: list[dict[str, str]] = [
+    {
+        "categorySlug": "celulares-e-telefones",
+        "category": "Celulares e Telefones",
+        "hubSlug": "melhores-celulares-custo-beneficio",
+        "title": "Melhores Celulares e Acessórios Custo-Benefício: Guia Completo",
+        "h1": "Melhores Celulares e Acessórios Custo-Benefício",
+        "description": "Guias de compra e top ofertas em Celulares e Telefones: compare memória, bateria, câmera, descontos verificados e escolha com segurança.",
+    },
+    {
+        "categorySlug": "eletronicos-audio-e-video",
+        "category": "Eletrônicos, Áudio e Vídeo",
+        "hubSlug": "melhores-fones-e-audio",
+        "title": "Melhores Fones Bluetooth, Caixas de Som e Áudio: Guia Completo",
+        "h1": "Melhores Fones, Áudio e Vídeo Custo-Benefício",
+        "description": "Descubra os melhores fones Bluetooth, caixas de som e equipamentos de vídeo mais vendidos, com guias práticos e ofertas atualizadas.",
+    },
+    {
+        "categorySlug": "informatica",
+        "category": "Informática",
+        "hubSlug": "melhores-ofertas-informatica-e-games",
+        "title": "Melhores Ofertas de Informática, Periféricos e Games: Guia Completo",
+        "h1": "Melhores Ofertas de Informática e Games",
+        "description": "Seleção curada de periféricos, acessórios gamers, cabos e insumos de informática mais vendidos, com critérios objetivos de compra.",
+    },
+    {
+        "categorySlug": "acessorios-para-veiculos",
+        "category": "Acessórios para Veículos",
+        "hubSlug": "melhores-acessorios-para-veiculos",
+        "title": "Melhores Acessórios para Veículos, Carros e Motos: Guia Completo",
+        "h1": "Melhores Acessórios para Veículos e Manutenção",
+        "description": "Confira os acessórios automotivos mais bem avaliados para carro e moto: compressores, carregadores, limpeza e itens de emergência.",
+    },
+    {
+        "categorySlug": "eletrodomesticos",
+        "category": "Eletrodomésticos",
+        "hubSlug": "melhores-eletrodomesticos-custo-beneficio",
+        "title": "Melhores Eletrodomésticos Custo-Benefício para Casa e Cozinha",
+        "h1": "Melhores Eletrodomésticos Custo-Benefício",
+        "description": "Guia completo de eletrodomésticos mais vendidos: compare capacidade, potência, voltagem 127V/220V e encontre ofertas verificadas.",
+    },
+    {
+        "categorySlug": "esportes-e-fitness",
+        "category": "Esportes e Fitness",
+        "hubSlug": "melhores-suplementos-fitness",
+        "title": "Melhores Suplementos, Creatina e Itens Fitness: Guia Completo",
+        "h1": "Melhores Suplementos e Itens Fitness",
+        "description": "Guias práticos e ofertas em Esportes e Fitness: compare creatina, whey, custo por dose, pureza e os produtos mais bem avaliados.",
+    },
 ]
+
+CATEGORY_HUB_BY_SLUG: dict[str, dict[str, str]] = {
+    spec["categorySlug"]: spec for spec in CATEGORY_HUB_SPECS
+}
+
+
+def detect_product_subtype(product: dict[str, Any]) -> str:
+    """Identifica o subtipo do produto para gerar FAQs específicas e evitar repetição."""
+    cat = str(product.get("categorySlug") or "")
+    t = unicodedata.normalize("NFKD", str(product.get("title") or "")).encode("ascii", "ignore").decode("ascii").lower()
+
+    if cat == "esportes-e-fitness":
+        if "creatina" in t:
+            return "creatina"
+        if "whey" in t or "proteina" in t or "protein" in t:
+            return "whey_proteina"
+        if any(k in t for k in ("pre-treino", "pre treino", "beta", "cafeina", "hipercalorico", "glutamina", "colageno", "vitamina")):
+            return "suplemento_geral"
+        return "equipamento_fitness"
+
+    if cat == "eletronicos-audio-e-video":
+        if any(k in t for k in ("fone", "buds", "earbud", "headphone", "headset", "airpods", "p20i", "qcy")):
+            return "fone_bluetooth"
+        if any(k in t for k in ("caixa de som", "boombox", "speaker", "soundbar", "jbl")):
+            return "caixa_som"
+        if any(k in t for k in ("projetor", "tv", "monitor", "hdmi", "fire tv", "roku", "chromecast")):
+            return "video_streaming"
+        return "eletronico_geral"
+
+    if cat == "celulares-e-telefones":
+        if any(k in t for k in ("smartphone", "celular", "iphone", "galaxy", "moto g", "redmi", "poco")):
+            return "smartphone"
+        if any(k in t for k in ("carregador", "cabo", "fonte", "turbo", "usb-c", "lightning")):
+            return "carregador_cabo"
+        if any(k in t for k in ("power bank", "powerbank", "bateria portatil", "suporte", "capa", "pelicula")):
+            return "acessorio_mobile"
+        return "smartphone"
+
+    if cat == "eletrodomesticos":
+        if any(k in t for k in ("air fryer", "airfryer", "fritadeira", "forno", "microondas", "panela", "liquidificador", "cafeteira", "batedeira")):
+            return "eletro_cozinha"
+        if any(k in t for k in ("ventilador", "climatizador", "ar condicionado", "circulador", "umidificador")):
+            return "climatizacao"
+        if any(k in t for k in ("aspirador", "robo", "lavadora", "ferro", "passadeira")):
+            return "limpeza_casa"
+        return "eletro_geral"
+
+    if cat == "acessorios-para-veiculos":
+        if any(k in t for k in ("compressor", "calibrador", "carregador de bateria", "auxiliar de partida", "modulo", "som automotivo", "aspirador")):
+            return "automotivo_eletrico"
+        if any(k in t for k in ("capa de chuva", "capacete", "luva", "suporte", "tapete", "palheta", "capa para")):
+            return "encaixe_tamanho_veiculo"
+        return "automotivo_geral"
+
+    if cat == "informatica":
+        if any(k in t for k in ("filamento", "pla", "petg", "toner", "cartucho", "papel", "resma", "impressora")):
+            return "insumo_impressao"
+        if any(k in t for k in ("controle", "joystick", "mouse", "teclado", "headset", "gift card", "psn", "xbox", "nintendo")):
+            return "periferico_gamer"
+        if any(k in t for k in ("cabo de rede", "cat6", "roteador", "repetidor", "switch", "ssd", "pendrive", "hd")):
+            return "rede_armazenamento"
+        return "informatica_geral"
+
+    return "geral"
+
+
+def build_subtype_faqs(article: dict[str, Any], product: dict[str, Any]) -> list[tuple[str, str]]:
+    """Gera 4 perguntas frequentes específicas por subtipo sem inventar especificações ausentes."""
+    short_name = article["shortName"]
+    cat_name = article["category"]
+    price_str = format_brl(float(product["price"]))
+    facts = extract_verified_facts(product)
+    subtype = detect_product_subtype(product)
+
+    if subtype == "creatina":
+        return [
+            (
+                f"{short_name} precisa de fase de saturação ou basta tomar todos os dias?",
+                "A creatina monohidratada funciona por acúmulo contínuo nos músculos: o mais importante é a constância diária "
+                "(conforme orientação do rótulo ou profissional de saúde), sem obrigatoriedade de saturação.",
+            ),
+            (
+                f"Qual a diferença prática entre {short_name} e uma creatina importada com selo Creapure?",
+                f"A versão com selo Creapure custa bem mais por dose; já esta opção de referência ({price_str}, volume {facts['capacity']}) "
+                "reduz bastante o custo mensal. Sempre confira pureza, tabela nutricional e vendedor oficial no anúncio.",
+            ),
+            (
+                "Como avaliar pureza, rendimento por dose e solubilidade antes de comprar creatina?",
+                "Verifique na ficha do anúncio se a lista de ingredientes contém apenas creatina monohidratada (sem maltodextrina), "
+                "confira o lote/validade e divida o valor total pela quantidade de porções para comparar o custo real.",
+            ),
+            (
+                "O preço de referência e o frete grátis desta creatina podem mudar?",
+                "Sim. O valor exibido reflete o catálogo CharmePro na data da atualização, mas preço, frete e disponibilidade "
+                "são controlados pelos vendedores no Mercado Livre e podem mudar a qualquer momento.",
+            ),
+        ]
+
+    if subtype == "whey_proteina":
+        return [
+            (
+                f"O {short_name} é concentrado, isolado ou blend? O que muda na prática?",
+                "Confirme no rótulo do anúncio o tipo de proteína e o teor de carboidratos/lactose por porção. "
+                "O whey concentrado costuma entregar melhor custo-benefício; o isolado faz mais sentido para quem tem restrição à lactose.",
+            ),
+            (
+                "Como comparar o custo por dose de proteína antes de fechar a compra?",
+                f"Com preço de referência de {price_str} ({facts['capacity']}), divida o valor pelo total de scoops da embalagem "
+                "e compare quantos gramas de proteína vêm em cada porção na tabela nutricional do anúncio.",
+            ),
+            (
+                "Qual a diferença entre embalagem refil e pote rígido em suplementos proteicos?",
+                "A fórmula costuma ser equivalente, mas embalagens refil normalmente saem mais em conta por quilo. "
+                "Verifique sempre se o lacre é original e se o sabor escolhido está correto no carrinho.",
+            ),
+            (
+                "Preço e disponibilidade deste suplemento são fixos?",
+                "Não. Os valores acompanham o catálogo CharmePro no momento da atualização e podem variar no Mercado Livre conforme estoque.",
+            ),
+        ]
+
+    if subtype == "fone_bluetooth":
+        return [
+            (
+                f"{short_name} funciona bem tanto em Android quanto em iPhone?",
+                f"Sim, fones Bluetooth ({facts['connectivity']}) pareiam com celulares Android, iOS, notebooks e tablets. "
+                "Recursos extras de aplicativo ou equalização devem ser confirmados na descrição oficial do anúncio.",
+            ),
+            (
+                f"Qual a diferença prática entre {short_name} e um fone topo de linha com ANC avançado?",
+                f"Na faixa de {price_str}, o foco é entregar bom áudio diário, chamadas claras e autonomia ({facts['battery']}) gastando bem menos. "
+                "Modelos topo de linha se destacam principalmente em cancelamento ativo de ruído (ANC) extremo em voos e áudio lossless.",
+            ),
+            (
+                "O que conferir sobre encaixe na orelha, proteção contra suor e bateria antes de comprar?",
+                f"Verifique o tamanho das ponteiras de silicone inclusas, a proteção contra respingos ({facts['protection']}) "
+                "para uso em treinos e se a autonomia divulgada soma o estojo de carregamento.",
+            ),
+            (
+                "O preço e o estoque deste fone podem variar no Mercado Livre?",
+                "Sim. Preço, desconto e condição de frete variam diretamente no anúncio do vendedor e devem ser conferidos antes de finalizar.",
+            ),
+        ]
+
+    if subtype == "caixa_som":
+        return [
+            (
+                f"A potência de {short_name} atende ambientes abertos ou apenas internos?",
+                f"Confira a potência real informada ({facts['power']}) e o tamanho do ambiente: modelos compactos brilham em quartos e salas; "
+                "para áreas externas amplas, vale observar potência RMS e se há pareamento estéreo (TWS).",
+            ),
+            (
+                "Qual a diferença entre resistência a respingos e prova d'água em caixas de som?",
+                f"Verifique o grau IP no anúncio ({facts['protection']}): IPX4/IPX5 protege contra respingos e chuva leve, "
+                "enquanto IP67/IP68 suporta poeira intensa e imersão breve.",
+            ),
+            (
+                "A autonomia de bateria varia conforme o volume utilizado?",
+                f"Sim. A duração estimada ({facts['battery']}) costuma ser medida em volume moderado; uso contínuo no volume máximo ou com luzes LED ligadas reduz as horas reais.",
+            ),
+            (
+                "Preço e frete desta caixa de som podem mudar?",
+                f"Sim. O preço de referência ({price_str}) é atualizado periodicamente, mas o valor final depende da oferta ativa no Mercado Livre.",
+            ),
+        ]
+
+    if subtype == "smartphone":
+        return [
+            (
+                f"O armazenamento ({facts['storage']}) e a RAM ({facts['ram']}) de {short_name} atendem bem o dia a dia?",
+                "Para redes sociais, mensageiros, bancos, fotos e streaming, espaço amplo evita alertas de memória cheia por bastante tempo. "
+                "Para jogos 3D pesados ou edição intensa, confirme o processador exato na ficha do anúncio.",
+            ),
+            (
+                f"Quando vale economizar em {short_name} em vez de comprar um celular topo de linha?",
+                f"Custando em torno de {price_str}, a economia frente a um flagship passa de milhares de reais. "
+                "O topo de linha compensa principalmente para quem exige zoom óptico profissional, gravação noturna avançada ou taxa máxima em games.",
+            ),
+            (
+                "Conectividade (4G/5G, NFC), bateria e carregador na caixa: o que confirmar antes de comprar?",
+                f"Confirme na página do anúncio a conectividade ({facts['connectivity']}), a capacidade da bateria ({facts['battery']}), "
+                "se o carregador acompanha a caixa e se o aparelho possui garantia nacional / selo Anatel.",
+            ),
+            (
+                "O preço deste smartphone no Mercado Livre pode alterar?",
+                "Sim. Valores de celulares oscilam com frequência conforme cor, estoque e promoções do vendedor; confira o preço final no link da oferta.",
+            ),
+        ]
+
+    if subtype == "carregador_cabo":
+        return [
+            (
+                f"{short_name} funciona em qualquer celular ou depende do padrão do conector?",
+                f"Verifique sempre o conector do seu aparelho (USB-C, Lightning ou Micro-USB) e a potência suportada ({facts['power']}) "
+                "para garantir carregamento rápido sem aquecimento excessivo.",
+            ),
+            (
+                "Usar carregador com potência maior que o celular suporta danifica a bateria?",
+                "Carregadores certificados com gerenciamento inteligente negociam a potência automaticamente com o aparelho. "
+                "Dê preferência a modelos com selo Anatel e vendedor confiável (a confirmar no anúncio).",
+            ),
+            (
+                "Qual a diferença entre comprar o kit completo (fonte + cabo) ou apenas o adaptador?",
+                "Confirme nos itens inclusos do anúncio se o cabo acompanha a fonte e qual o comprimento, evitando surpresas na entrega.",
+            ),
+            (
+                "O valor de referência pode mudar?",
+                f"Sim. O preço de referência ({price_str}) reflete o catálogo CharmePro na data da atualização e pode mudar no Mercado Livre.",
+            ),
+        ]
+
+    if subtype in ("eletro_cozinha", "climatizacao", "limpeza_casa", "eletro_geral"):
+        return [
+            (
+                f"{short_name} é 127V, 220V ou bivolt? Como evitar erro na compra?",
+                f"Voltagem identificada no título: {facts['voltage']}. Antes de finalizar no Mercado Livre, selecione exatamente a tensão "
+                "da tomada da sua residência (127V ou 220V), pois ligar na voltagem incorreta pode queimar o equipamento.",
+            ),
+            (
+                f"A capacidade ({facts['capacity']}) e potência ({facts['power']}) atendem bem o tamanho da minha casa?",
+                "Compare as dimensões e a capacidade com o número de pessoas da residência e o espaço disponível na bancada ou no cômodo. "
+                "Quando algum dado não aparecer no título, confira a ficha técnica completa no anúncio.",
+            ),
+            (
+                "Peças removíveis, limpeza e garantia do fabricante: o que verificar antes de fechar?",
+                "Confirme se cestos, grades ou filtros são removíveis para lavagem prática e verifique o prazo de garantia do fabricante na página da oferta.",
+            ),
+            (
+                "O preço e o frete deste eletrodoméstico podem variar?",
+                f"Sim. O valor de referência ({price_str}) e o frete variam conforme o CEP e o estoque do vendedor no Mercado Livre.",
+            ),
+        ]
+
+    if subtype in ("automotivo_eletrico", "encaixe_tamanho_veiculo", "automotivo_geral"):
+        return [
+            (
+                f"{short_name} funciona em tomada 12V do carro, 127V/220V ou bateria interna?",
+                f"Alimentação observada no catálogo: {facts['voltage']} (potência: {facts['power']}). "
+                "Confirme no anúncio o tipo de tomada, amperagem e acessórios inclusos antes de finalizar.",
+            ),
+            (
+                "Como confirmar encaixe, medidas ou tamanho correto para meu carro/moto?",
+                "Verifique sempre a tabela de medidas (P/M/G/GG em capas/equipamentos ou compatibilidade por ano/modelo do veículo) "
+                "diretamente na descrição do vendedor para evitar trocas.",
+            ),
+            (
+                "Este item serve para uso contínuo profissional ou manutenção particular?",
+                "A maioria dos acessórios compactos custo-benefício é ideal para emergências na estrada e manutenção particular em casa; "
+                "para uso comercial pesado em oficina, compare o ciclo de trabalho contínuo.",
+            ),
+            (
+                "O preço de referência pode mudar no Mercado Livre?",
+                f"Sim. O valor atual ({price_str}) e a disponibilidade podem mudar conforme promoções e estoque do vendedor.",
+            ),
+        ]
+
+    if subtype in ("insumo_impressao", "periferico_gamer", "rede_armazenamento", "informatica_geral"):
+        return [
+            (
+                f"Como garantir que {short_name} é compatível com meu equipamento ou plataforma?",
+                f"Confira no anúncio a especificação exata (bitola/tolerância em filamentos, padrão {facts['connectivity']} em cabos/redes, "
+                "ou sistema operacional/console compatível em periféricos e códigos digitais).",
+            ),
+            (
+                f"Qual a vantagem de escolher {short_name} ({price_str}) frente a uma linha profissional/corporativa?",
+                "Para home office, estudos, projetos maker ou jogos casuais, o custo por uso é muito mais vantajoso mantendo estabilidade "
+                "no dia a dia, sem pagar por certificações corporativas que não serão usadas.",
+            ),
+            (
+                "O que checar sobre garantia, nota fiscal e prazo de entrega?",
+                "Verifique na página do vendedor se há nota fiscal, garantia nacional e o prazo estimado para o seu CEP.",
+            ),
+            (
+                "Os valores exibidos neste guia podem mudar?",
+                "Sim. Os preços refletem o catálogo CharmePro na última atualização e podem sofrer alteração a qualquer momento no Mercado Livre.",
+            ),
+        ]
+
+    return [
+        (
+            f"{short_name} vale a pena em relação a um modelo top de linha?",
+            f"Para quem busca uso cotidiano prático em {cat_name}, o valor de referência ({price_str}) "
+            "traz economia expressiva frente à faixa premium sem abrir mão dos recursos essenciais.",
+        ),
+        (
+            f"O que confirmar antes de comprar na categoria {cat_name}?",
+            "Confira sempre os itens marcados como 'A confirmar no anúncio' (como voltagem, garantia do fabricante, "
+            "compatibilidade exata ou acessórios inclusos), além de frete e prazo para o seu CEP.",
+        ),
+        (
+            "Os preços exibidos neste guia podem mudar?",
+            "Sim. Os valores refletem o catálogo CharmePro na data da atualização, mas preço e estoque são "
+            "controlados pelos vendedores no Mercado Livre e podem mudar a qualquer momento.",
+        ),
+    ]
+
+
+def render_ga4_click_tracker(page_type: str) -> str:
+    """Rastreador único e idempotente de eventos GA4 (sem duplicação)."""
+    return f"""  <script>
+    (() => {{
+      if (window.__charmeproBlogGaBound) return;
+      window.__charmeproBlogGaBound = true;
+      const PAGE_TYPE = '{page_type}';
+
+      document.addEventListener('click', (event) => {{
+        if (typeof window.gtag !== 'function') return;
+        const affLink = event.target.closest('[data-ga-affiliate]');
+        if (affLink) {{
+          window.gtag('event', 'affiliate_click', {{
+            product_id: affLink.dataset.productId || '',
+            product_name: affLink.dataset.productName || '',
+            category: affLink.dataset.category || '',
+            price: Number(affLink.dataset.price || 0),
+            discount_percent: Number(affLink.dataset.discountPercent || 0),
+            placement: affLink.dataset.gaPlacement || 'blog',
+            link_url: affLink.href || '',
+            page_type: PAGE_TYPE,
+          }});
+          return;
+        }}
+        const vitLink = event.target.closest('[data-ga-vitrine-cat]');
+        if (vitLink) {{
+          window.gtag('event', 'vitrine_category_click', {{
+            category: vitLink.dataset.gaVitrineCat || '',
+            placement: vitLink.dataset.gaPlacement || 'blog',
+            link_url: vitLink.href || '',
+            page_type: PAGE_TYPE,
+          }});
+        }}
+      }});
+    }})();
+  </script>"""
 
 
 def build_vitrine_category_url(
@@ -855,6 +1231,7 @@ def render_where_to_buy_block(
                 data-product-name="{html.escape(product['title'][:100])}"
                 data-category="{html.escape(cat_slug)}"
                 data-price="{price:.2f}"
+                data-discount-percent="{discount}"
               >
                 Ver preço no Mercado Livre →
               </a>
@@ -937,23 +1314,10 @@ def render_article_html(
     wtb_mid = render_where_to_buy_block(product, utm_url, placement="wtb_mid", dark=False, heading_label="Onde comprar")
     wtb_end = render_where_to_buy_block(product, utm_url, placement="wtb_end", dark=True, heading_label="Onde comprar com segurança")
 
-    faqs = [
-        (
-            f"{article['shortName']} vale a pena em relação a um modelo top de linha?",
-            f"Para quem busca uso cotidiano prático em {cat_name}, o valor de referência ({format_brl(float(product['price']))}) "
-            f"traz economia expressiva frente à faixa premium sem abrir mão dos recursos essenciais.",
-        ),
-        (
-            f"O que confirmar antes de comprar na categoria {cat_name}?",
-            "Confira sempre os itens marcados como 'A confirmar no anúncio' (como voltagem, garantia do fabricante, "
-            "compatibilidade exata ou acessórios inclusos), além de frete e prazo para o seu CEP.",
-        ),
-        (
-            "Os preços exibidos neste guia podem mudar?",
-            "Sim. Os valores refletem o catálogo CharmePro na data da atualização, mas preço e estoque são "
-            "controlados pelos vendedores no Mercado Livre e podem mudar a qualquer momento.",
-        ),
-    ]
+    faqs = build_subtype_faqs(article, product)
+    hub_spec = CATEGORY_HUB_BY_SLUG.get(cat_slug)
+    hub_href = f"{hub_spec['hubSlug']}.html" if hub_spec else "/blog/"
+    hub_canonical = f"{SITE_URL}/blog/{hub_spec['hubSlug']}.html" if hub_spec else f"{SITE_URL}/blog/"
     faqs_html = "\n".join(
         f"""        <div class="faq-item">
           <h3>{html.escape(q)}</h3>
@@ -1024,7 +1388,7 @@ def render_article_html(
         "itemListElement": [
             {"@type": "ListItem", "position": 1, "name": "Início", "item": f"{SITE_URL}/"},
             {"@type": "ListItem", "position": 2, "name": "Blog", "item": f"{SITE_URL}/blog/"},
-            {"@type": "ListItem", "position": 3, "name": cat_name, "item": f"{SITE_URL}/?categoria={resolve_vitrine_category_slug(cat_slug, cat_name, valid_category_slugs)}"},
+            {"@type": "ListItem", "position": 3, "name": cat_name, "item": hub_canonical},
             {"@type": "ListItem", "position": 4, "name": article["shortName"], "item": canonical_url},
         ],
     }
@@ -1075,7 +1439,7 @@ def render_article_html(
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="blog.css?v=2" />
+  <link rel="stylesheet" href="blog.css?v=3" />
 
   <script type="application/ld+json">
 {json_ld_post}
@@ -1109,7 +1473,7 @@ def render_article_html(
         <span aria-hidden="true">›</span>
         <a href="/blog/">Blog</a>
         <span aria-hidden="true">›</span>
-        <a href="{html.escape(utm_url)}" data-ga-vitrine-cat="{html.escape(cat_slug)}" data-ga-placement="breadcrumb_cat">{html.escape(cat_name)}</a>
+        <a href="{html.escape(hub_href)}">{html.escape(cat_name)}</a>
       </nav>
 
       <article class="article-surface">
@@ -1138,6 +1502,7 @@ def render_article_html(
             data-product-name="{html.escape(product['title'][:100])}"
             data-category="{html.escape(cat_slug)}"
             data-price="{float(product['price']):.2f}"
+            data-discount-percent="{int(product.get('discountPercent') or 0)}"
           >
             <img src="{html.escape(cover_img)}" alt="{html.escape(alt_text)}" loading="eager" fetchpriority="high" decoding="async" />
             <span class="article-cover-hint" aria-hidden="true">Ver oferta no Mercado Livre ↗</span>
@@ -1235,7 +1600,8 @@ def render_article_html(
         <div class="blog-footer-links">
           <a href="/">Vitrine Principal</a>
           <a href="/blog/">Todos os Artigos</a>
-          <a href="{html.escape(utm_url)}" data-ga-vitrine-cat="{html.escape(cat_slug)}" data-ga-placement="footer_cat">Ofertas de {html.escape(cat_name)}</a>
+          <a href="{html.escape(hub_href)}">Guia de {html.escape(cat_name)}</a>
+          <a href="{html.escape(utm_url)}" data-ga-vitrine-cat="{html.escape(cat_slug)}" data-ga-placement="footer_cat">Ofertas na Vitrine</a>
           <a href="/sitemap.xml">Sitemap</a>
         </div>
       </div>
@@ -1245,33 +1611,349 @@ def render_article_html(
     </div>
   </footer>
 
-  <script>
-    (() => {{
-      document.addEventListener('click', (event) => {{
-        if (typeof window.gtag !== 'function') return;
-        const affLink = event.target.closest('[data-ga-affiliate]');
-        if (affLink) {{
-          window.gtag('event', 'affiliate_click', {{
-            product_id: affLink.dataset.productId || '',
-            product_name: affLink.dataset.productName || '',
-            category: affLink.dataset.category || '',
-            price: Number(affLink.dataset.price || 0),
-            placement: affLink.dataset.gaPlacement || 'blog',
-            link_url: affLink.href || '',
-          }});
-          return;
-        }}
-        const vitLink = event.target.closest('[data-ga-vitrine-cat]');
-        if (vitLink) {{
-          window.gtag('event', 'vitrine_category_click', {{
-            category: vitLink.dataset.gaVitrineCat || '',
-            placement: vitLink.dataset.gaPlacement || 'blog',
-            link_url: vitLink.href || '',
-          }});
-        }}
-      }});
-    }})();
+{render_ga4_click_tracker("blog_article")}
+</body>
+</html>
+"""
+
+
+def render_category_hub_html(
+    hub_spec: dict[str, str],
+    all_articles: list[dict[str, Any]],
+    active_products: list[dict[str, Any]],
+    today_iso: str,
+) -> str:
+    """Renderiza página estática indexável de hub por categoria em /blog/<hubSlug>.html."""
+    cat_slug = hub_spec["categorySlug"]
+    cat_name = hub_spec["category"]
+    hub_slug = hub_spec["hubSlug"]
+    title = hub_spec["title"]
+    h1 = hub_spec["h1"]
+    description = hub_spec["description"]
+    canonical_url = f"{SITE_URL}/blog/{hub_slug}.html"
+    vitrine_url = f"{SITE_URL}/?categoria={cat_slug}&utm_source=blog&utm_medium=seo&utm_campaign=hub_{hub_slug}"
+    editorial = CATEGORY_EDITORIAL.get(cat_slug, CATEGORY_EDITORIAL["eletronicos-audio-e-video"])
+
+    cat_articles = sorted(
+        [a for a in all_articles if a.get("categorySlug") == cat_slug],
+        key=lambda a: (a.get("publishedAt", ""), a.get("createdAt", "")),
+        reverse=True,
+    )
+    cat_products = sorted(
+        [p for p in active_products if p.get("categorySlug") == cat_slug],
+        key=product_priority_score,
+        reverse=True,
+    )[:6]
+
+    criteria_html = "".join(
+        f"<li><strong>{html.escape(head)}:</strong> {html.escape(body)}</li>"
+        for head, body in editorial["criteria"]
+    )
+
+    if cat_articles:
+        art_cards = []
+        for a in cat_articles:
+            price_chip = f" • {format_brl(float(a['price']))}" if a.get("price") else ""
+            art_cards.append(
+                f"""        <article class="article-card">
+          <a href="{html.escape(a['slug'])}.html" class="article-card-media" aria-label="Ler {html.escape(a['title'])}">
+            <img src="{html.escape(a['image'])}" alt="{html.escape(a['shortName'])} — guia CharmePro" loading="lazy" decoding="async" />
+          </a>
+          <div class="article-card-body">
+            <div class="article-card-top">
+              <span class="cat-badge">{html.escape(cat_name)}</span>
+              <time datetime="{html.escape(a['publishedAt'])}">{html.escape(format_date_br(a['publishedAt']))}{html.escape(price_chip)}</time>
+            </div>
+            <h3><a href="{html.escape(a['slug'])}.html">{html.escape(a['title'])}</a></h3>
+            <p class="article-card-excerpt">{html.escape(a['summary'])}</p>
+            <a href="{html.escape(a['slug'])}.html" class="article-card-link">Ler guia completo →</a>
+          </div>
+        </article>"""
+            )
+        guides_section_body = f"""      <div class="articles-grid">
+{chr(10).join(art_cards)}
+      </div>"""
+    else:
+        guides_section_body = f"""      <div class="hub-empty-guides">
+        Novos guias detalhados de <strong>{html.escape(cat_name)}</strong> entram automaticamente na nossa fila editorial diária.
+        Enquanto isso, confira abaixo as ofertas mais bem avaliadas da categoria ou explore a vitrine completa filtrada.
+      </div>"""
+
+    offer_cards = []
+    for prod in cat_products:
+        price = float(prod["price"])
+        orig_price = prod.get("originalPrice")
+        discount = int(prod.get("discountPercent") or 0)
+        aff_url = str(prod["affiliateUrl"]).strip()
+        pid = str(prod["productId"])
+        rating_str = f"Nota {float(prod['rating']):.1f}★" if prod.get("rating") is not None else "Mais vendido"
+
+        meta_parts = []
+        if isinstance(orig_price, (int, float)) and float(orig_price) > price:
+            meta_parts.append(f'<span class="wtb-price-old">De {html.escape(format_brl(float(orig_price)))}</span>')
+        if discount > 0:
+            meta_parts.append(f'<span class="wtb-discount-tag">{discount}% OFF</span>')
+        meta_html = f'<div class="wtb-price-meta">{" ".join(meta_parts)}</div>' if meta_parts else ""
+        ship_html = '<div class="wtb-shipping-row"><span class="wtb-shipping-tag">✓ Frete Grátis</span></div>' if prod.get("freeShipping") else ""
+
+        offer_cards.append(
+            f"""        <article class="hub-offer-card">
+          <div class="hub-offer-meta">
+            <span class="cat-badge">Top #{int(prod.get('rank') or 1)}</span>
+            <span>{html.escape(rating_str)}</span>
+          </div>
+          <a
+            href="{html.escape(aff_url)}"
+            target="_blank"
+            rel="sponsored noopener noreferrer"
+            class="hub-offer-media"
+            title="Ver oferta de {html.escape(clean_short_name(prod['title'], 55))} no Mercado Livre"
+            aria-label="Ver oferta de {html.escape(clean_short_name(prod['title'], 55))} no Mercado Livre"
+            data-ga-affiliate="1"
+            data-ga-placement="hub_image"
+            data-product-id="{html.escape(pid)}"
+            data-product-name="{html.escape(prod['title'][:100])}"
+            data-category="{html.escape(cat_slug)}"
+            data-price="{price:.2f}"
+            data-discount-percent="{discount}"
+          >
+            <img src="{html.escape(prod['image'])}" alt="{html.escape(prod['title'])}" loading="lazy" decoding="async" />
+          </a>
+          <h3 class="hub-offer-title">{html.escape(prod['title'])}</h3>
+          <div class="wtb-price-box">
+            {meta_html}
+            <div class="wtb-price-main"><span class="wtb-price-now">{html.escape(format_brl(price))}</span></div>
+            {ship_html}
+          </div>
+          <a
+            href="{html.escape(aff_url)}"
+            target="_blank"
+            rel="sponsored noopener noreferrer"
+            class="btn-affiliate-primary"
+            data-ga-affiliate="1"
+            data-ga-placement="hub_card"
+            data-product-id="{html.escape(pid)}"
+            data-product-name="{html.escape(prod['title'][:100])}"
+            data-category="{html.escape(cat_slug)}"
+            data-price="{price:.2f}"
+            data-discount-percent="{discount}"
+          >Ver preço no Mercado Livre →</a>
+        </article>"""
+        )
+    offers_grid_html = "\n".join(offer_cards)
+
+    other_hubs_html = "\n".join(
+        f"""          <div class="category-hub-card">
+            <a class="category-hub-main-link" href="{html.escape(s['hubSlug'])}.html">
+              <span>{html.escape(s['category'])}</span>
+              <span aria-hidden="true">Abrir hub →</span>
+            </a>
+            <a
+              class="category-hub-vitrine-link"
+              href="{SITE_URL}/?categoria={html.escape(s['categorySlug'])}&amp;utm_source=blog&amp;utm_medium=seo&amp;utm_campaign=hub_cross_{html.escape(s['categorySlug'])}"
+              data-ga-vitrine-cat="{html.escape(s['categorySlug'])}"
+              data-ga-placement="hub_cross_vitrine"
+            >Filtrar na vitrine CharmePro</a>
+          </div>"""
+        for s in CATEGORY_HUB_SPECS
+        if s["categorySlug"] != cat_slug
+    )
+
+    # JSON-LD: CollectionPage + ItemList + BreadcrumbList
+    item_list_entries = []
+    pos = 1
+    for a in cat_articles:
+        item_list_entries.append({"@type": "ListItem", "position": pos, "name": a["title"], "url": f"{SITE_URL}/blog/{a['slug']}.html"})
+        pos += 1
+    for p in cat_products:
+        item_list_entries.append({"@type": "ListItem", "position": pos, "name": p["title"], "url": f"{SITE_URL}/?categoria={cat_slug}"})
+        pos += 1
+
+    ld_collection = {
+        "@context": "https://schema.org",
+        "@type": "CollectionPage",
+        "name": title,
+        "description": description,
+        "url": canonical_url,
+        "inLanguage": "pt-BR",
+        "dateModified": f"{today_iso}T09:00:00-03:00",
+        "publisher": {
+            "@type": "Organization",
+            "name": "CharmePro",
+            "url": f"{SITE_URL}/",
+            "logo": {"@type": "ImageObject", "url": f"{SITE_URL}/logo.png"},
+        },
+    }
+    ld_item_list = {
+        "@context": "https://schema.org",
+        "@type": "ItemList",
+        "name": f"Guias e destaques de {cat_name}",
+        "itemListElement": item_list_entries,
+    }
+    ld_crumb = {
+        "@context": "https://schema.org",
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+            {"@type": "ListItem", "position": 1, "name": "Início", "item": f"{SITE_URL}/"},
+            {"@type": "ListItem", "position": 2, "name": "Blog", "item": f"{SITE_URL}/blog/"},
+            {"@type": "ListItem", "position": 3, "name": cat_name, "item": canonical_url},
+        ],
+    }
+
+    return f"""<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+{GA4_HEAD_SNIPPET}
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{html.escape(title)} | Blog CharmePro</title>
+  <meta name="description" content="{html.escape(description)}" />
+  <meta name="robots" content="index, follow" />
+  <meta name="theme-color" content="#000000" />
+  <link rel="canonical" href="{html.escape(canonical_url)}" />
+  {FAVICON_LINK}
+
+  <meta property="og:type" content="website" />
+  <meta property="og:locale" content="pt_BR" />
+  <meta property="og:site_name" content="CharmePro" />
+  <meta property="og:title" content="{html.escape(title)}" />
+  <meta property="og:description" content="{html.escape(description)}" />
+  <meta property="og:image" content="{OG_COVER_URL}" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:url" content="{html.escape(canonical_url)}" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="{html.escape(title)}" />
+  <meta name="twitter:description" content="{html.escape(description)}" />
+  <meta name="twitter:image" content="{OG_COVER_URL}" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="blog.css?v=3" />
+
+  <script type="application/ld+json">
+{json.dumps(ld_collection, ensure_ascii=False, indent=2)}
   </script>
+  <script type="application/ld+json">
+{json.dumps(ld_item_list, ensure_ascii=False, indent=2)}
+  </script>
+  <script type="application/ld+json">
+{json.dumps(ld_crumb, ensure_ascii=False, indent=2)}
+  </script>
+</head>
+<body>
+  <header class="blog-header">
+    <div class="container blog-header-inner">
+      <a href="/" class="blog-brand" aria-label="CharmePro - Página inicial">
+        <img src="../logo.png" alt="CharmePro" width="132" height="34" />
+        <span class="blog-brand-pill">Blog &amp; Guias</span>
+      </a>
+      <nav class="blog-nav" aria-label="Navegação do Blog">
+        <a href="/">Vitrine</a>
+        <a href="/blog/" class="is-active">Blog</a>
+        <a
+          href="{html.escape(vitrine_url)}"
+          class="blog-nav-cta"
+          data-ga-vitrine-cat="{html.escape(cat_slug)}"
+          data-ga-placement="hub_header_cta"
+        >Ver {html.escape(cat_name)} na vitrine →</a>
+      </nav>
+    </div>
+  </header>
+
+  <section class="blog-hero">
+    <div class="container">
+      <span class="blog-hero-kicker">Hub Editorial de Categoria • Atualizado em {html.escape(format_date_br(today_iso))}</span>
+      <h1><span>{html.escape(cat_name)}</span> — {html.escape(h1)}</h1>
+      <p>{html.escape(editorial['audience'])}</p>
+    </div>
+  </section>
+
+  <main class="hub-main">
+    <div class="container">
+      <nav class="breadcrumb" aria-label="Caminho de navegação">
+        <a href="/">Início</a>
+        <span aria-hidden="true">›</span>
+        <a href="/blog/">Blog</a>
+        <span aria-hidden="true">›</span>
+        <span>{html.escape(cat_name)}</span>
+      </nav>
+
+      <section class="hub-section" aria-label="Guias publicados em {html.escape(cat_name)}">
+        <div class="hub-section-head">
+          <h2>Guias de compra em {html.escape(cat_name)}</h2>
+          <span class="hub-section-sub">{len(cat_articles)} {'guia publicado' if len(cat_articles) == 1 else 'guias publicados'}</span>
+        </div>
+{guides_section_body}
+      </section>
+
+      <section class="hub-section" aria-label="Top ofertas em {html.escape(cat_name)}">
+        <div class="hub-section-head">
+          <h2>Destaques mais vendidos em {html.escape(cat_name)}</h2>
+          <span class="hub-section-sub">Preços e disponibilidade podem variar no Mercado Livre</span>
+        </div>
+        <div class="hub-offers-grid">
+{offers_grid_html}
+        </div>
+      </section>
+
+      <section class="hub-section" aria-label="Critérios de escolha em {html.escape(cat_name)}">
+        <div class="hub-section-head">
+          <h2>O que avaliar antes de comprar em {html.escape(cat_name)}</h2>
+        </div>
+        <ul class="criteria-list">
+          {criteria_html}
+        </ul>
+      </section>
+
+      <aside class="hub-vitrine-banner" aria-label="Explorar categoria completa na vitrine">
+        <div>
+          <h2>Ver todas as ofertas de {html.escape(cat_name)}</h2>
+          <p>Filtre por menor preço, maior desconto ou mais populares diretamente na vitrine completa da CharmePro.</p>
+        </div>
+        <a
+          href="{html.escape(vitrine_url)}"
+          class="btn-showcase-utm"
+          data-ga-vitrine-cat="{html.escape(cat_slug)}"
+          data-ga-placement="hub_vitrine_cta"
+        >Abrir vitrine de {html.escape(cat_name)} →</a>
+      </aside>
+
+      <section class="category-hubs-section" aria-label="Outros hubs de categoria">
+        <h2>Explorar outras categorias</h2>
+        <p>Navegue pelos demais hubs editoriais ou abra diretamente a categoria filtrada na vitrine:</p>
+        <div class="category-hubs-grid">
+{other_hubs_html}
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="blog-footer">
+    <div class="container">
+      <div class="blog-footer-inner">
+        <div class="blog-footer-brand">
+          <img src="../logo.png" alt="CharmePro" width="120" height="32" />
+          <p>
+            Hub editorial da CharmePro. Participamos do Programa de Afiliados do Mercado Livre e podemos receber
+            comissão por compras qualificadas através dos links indicados, sem custo adicional para você.
+          </p>
+        </div>
+        <div class="blog-footer-links">
+          <a href="/">Vitrine Principal</a>
+          <a href="/blog/">Todos os Artigos</a>
+          <a href="{html.escape(vitrine_url)}" data-ga-vitrine-cat="{html.escape(cat_slug)}" data-ga-placement="hub_footer_cat">Vitrine de {html.escape(cat_name)}</a>
+          <a href="/sitemap.xml">Sitemap</a>
+        </div>
+      </div>
+      <div class="blog-footer-bottom">
+        CharmePro • Blog Editorial e Guias de Compra © 2026
+      </div>
+    </div>
+  </footer>
+
+{render_ga4_click_tracker("blog_hub")}
 </body>
 </html>
 """
@@ -1370,11 +2052,19 @@ def render_blog_index(articles: list[dict[str, Any]]) -> str:
     count_label = f"{len(ordered)} artigo publicado" if len(ordered) == 1 else f"{len(ordered)} artigos publicados"
 
     hubs_html = "\n".join(
-        f"""          <a class="category-hub-link" href="{SITE_URL}/?categoria={html.escape(slug_c)}&amp;utm_source=blog&amp;utm_medium=seo&amp;utm_campaign=blog_hub_{html.escape(slug_c)}">
-            <span>{html.escape(name_c)}</span>
-            <span aria-hidden="true">Ver ofertas →</span>
-          </a>"""
-        for slug_c, name_c in VITRINE_CATEGORY_HUBS
+        f"""          <div class="category-hub-card">
+            <a class="category-hub-main-link" href="{html.escape(spec['hubSlug'])}.html">
+              <span>{html.escape(spec['category'])}</span>
+              <span aria-hidden="true">Abrir hub →</span>
+            </a>
+            <a
+              class="category-hub-vitrine-link"
+              href="{SITE_URL}/?categoria={html.escape(spec['categorySlug'])}&amp;utm_source=blog&amp;utm_medium=seo&amp;utm_campaign=blog_hub_{html.escape(spec['categorySlug'])}"
+              data-ga-vitrine-cat="{html.escape(spec['categorySlug'])}"
+              data-ga-placement="blog_index_hub_vitrine"
+            >Filtrar na vitrine CharmePro</a>
+          </div>"""
+        for spec in CATEGORY_HUB_SPECS
     )
 
     return f"""<!DOCTYPE html>
@@ -1395,17 +2085,19 @@ def render_blog_index(articles: list[dict[str, Any]]) -> str:
   <meta property="og:site_name" content="CharmePro" />
   <meta property="og:title" content="Blog CharmePro • Guias de Compra e Comparativos" />
   <meta property="og:description" content="Descubra o que realmente importa antes de comprar com nossos guias práticos e comparativos por categoria." />
-  <meta property="og:image" content="{html.escape(first_img)}" />
+  <meta property="og:image" content="{OG_COVER_URL}" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
   <meta property="og:url" content="{canonical_url}" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Blog CharmePro • Guias de Compra e Comparativos" />
   <meta name="twitter:description" content="Descubra o que realmente importa antes de comprar com nossos guias práticos e comparativos por categoria." />
-  <meta name="twitter:image" content="{html.escape(first_img)}" />
+  <meta name="twitter:image" content="{OG_COVER_URL}" />
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="blog.css?v=2" />
+  <link rel="stylesheet" href="blog.css?v=3" />
 
   <script type="application/ld+json">
 {json_ld}
@@ -1462,9 +2154,9 @@ def render_blog_index(articles: list[dict[str, Any]]) -> str:
 {cards_html}
       </section>
 
-      <section class="category-hubs-section" aria-label="Explorar ofertas por categoria na vitrine CharmePro">
-        <h2>Explorar ofertas por categoria na vitrine</h2>
-        <p>Acesse diretamente os hubs de categoria da vitrine CharmePro com os produtos mais vendidos e maiores descontos:</p>
+      <section class="category-hubs-section" aria-label="Hubs editoriais por categoria">
+        <h2>Guias e hubs por categoria</h2>
+        <p>Acesse páginas completas por segmento com guias de compra, critérios técnicos e acesso direto à vitrine filtrada:</p>
         <div class="category-hubs-grid">
 {hubs_html}
         </div>
@@ -1520,6 +2212,7 @@ def render_blog_index(articles: list[dict[str, Any]]) -> str:
       }});
     }})();
   </script>
+{render_ga4_click_tracker("blog_index")}
 </body>
 </html>
 """
@@ -1545,6 +2238,16 @@ def render_sitemap_xml(articles: list[dict[str, Any]], today_iso: str) -> str:
     <priority>0.9</priority>
   </url>""",
     ]
+
+    for spec in CATEGORY_HUB_SPECS:
+        urls.append(
+            f"""  <url>
+    <loc>{SITE_URL}/blog/{html.escape(spec['hubSlug'])}.html</loc>
+    <lastmod>{today_iso}</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.85</priority>
+  </url>"""
+        )
 
     for a in ordered:
         lastmod = a.get("updatedAt") or a.get("publishedAt") or today_iso
@@ -1859,12 +2562,17 @@ def run_blog_maintenance(
         if art["slug"] in refreshed_articles:
             print(f"[ATUALIZADO] /blog/{art['slug']}.html — preço {format_brl(float(prod['price']))} | home={art.get('inHomeCatalog')}")
 
-    # 4. Salva blog/artigos.json e regenera blog/index.html, sitemap.xml e robots.txt
+    # 4. Salva blog/artigos.json, gera os 6 hubs estáticos de categoria e regenera blog/index.html, sitemap.xml e robots.txt
     db["site"] = "CharmePro"
     db["updatedAt"] = today_iso
     db["total"] = len(all_articles)
     db["articles"] = all_articles
     save_articles_db(db, db_path)
+
+    for spec in CATEGORY_HUB_SPECS:
+        hub_html = render_category_hub_html(spec, all_articles, active_products, today_iso)
+        (blog_dir / f"{spec['hubSlug']}.html").write_text(hub_html, encoding="utf-8")
+        print(f"[HUB CATEGORIA] /blog/{spec['hubSlug']}.html ({spec['category']})")
 
     index_path.write_text(render_blog_index(all_articles), encoding="utf-8")
     sitemap_path.write_text(render_sitemap_xml(all_articles, today_iso), encoding="utf-8")

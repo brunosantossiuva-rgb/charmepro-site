@@ -1012,33 +1012,204 @@ a {
 .category-hubs-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  gap: 14px;
 }
 
-.category-hub-link {
+.category-hub-card {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 13px 16px;
-  font-size: 0.88rem;
-  font-weight: 700;
-  color: var(--text-dark);
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px 18px;
   background: #f8fafc;
   border: 1px solid #e2e8f0;
-  border-radius: 11px;
+  border-radius: 12px;
   transition: border-color 0.16s ease, background-color 0.16s ease, transform 0.16s ease;
 }
 
-.category-hub-link:hover {
+.category-hub-card:hover {
   border-color: var(--gold);
   background: #fffbeb;
   transform: translateY(-1px);
 }
 
-.category-hub-link span:last-child {
+.category-hub-main-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: var(--text-dark);
+}
+
+.category-hub-main-link span:last-child {
   color: #b45309;
-  font-size: 0.85rem;
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+
+.category-hub-vitrine-link {
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--text-muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  width: fit-content;
+}
+
+.category-hub-vitrine-link:hover {
+  color: var(--text-dark);
+}
+
+/* ==========================================================================
+   PÁGINAS DE HUB ESTÁTICO POR CATEGORIA (/blog/melhores-*.html)
+   ========================================================================== */
+.hub-main {
+  padding-block: 30px 64px;
+}
+
+.hub-section {
+  margin-top: 34px;
+}
+
+.hub-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+.hub-section-head h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.32rem;
+  font-weight: 800;
+  color: var(--text-dark);
+  padding-left: 12px;
+  border-left: 4px solid var(--gold);
+}
+
+.hub-section-sub {
+  font-size: 0.86rem;
+  color: var(--text-muted);
+}
+
+.hub-offers-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.hub-offer-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+  background: #ffffff;
+  border: 1px solid var(--border-light);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+
+.hub-offer-card:hover {
+  transform: translateY(-3px);
+  box-shadow: var(--shadow-hover);
+  border-color: rgba(245, 197, 24, 0.7);
+}
+
+.hub-offer-media {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 175px;
+  padding: 14px;
+  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+  border-radius: 10px;
+  border: 1px solid #f1f5f9;
+}
+
+.hub-offer-media img {
+  max-height: 100%;
+  max-width: 100%;
+  object-fit: contain;
+  transition: transform 0.22s ease;
+}
+
+.hub-offer-card:hover .hub-offer-media img {
+  transform: scale(1.04);
+}
+
+.hub-offer-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.hub-offer-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 0.94rem;
+  font-weight: 700;
+  line-height: 1.38;
+  color: var(--text-dark);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.hub-offer-card .wtb-price-now {
+  font-size: 1.45rem;
+}
+
+.hub-offer-card .btn-affiliate-primary {
+  margin-top: auto;
+  padding: 12px 16px;
+  font-size: 0.88rem;
+}
+
+.hub-empty-guides {
+  padding: 20px 22px;
+  background: #ffffff;
+  border: 1px solid var(--border-light);
+  border-radius: 12px;
+  font-size: 0.92rem;
+  color: var(--text-body);
+}
+
+.hub-vitrine-banner {
+  margin-top: 34px;
+  padding: 24px 28px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #0b1322 0%, #15233d 65%, #2b220b 100%);
+  border: 1.5px solid rgba(245, 197, 24, 0.62);
+  color: #f8fafc;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 18px;
+}
+
+.hub-vitrine-banner h2 {
+  margin: 0 0 6px;
+  font-family: var(--font-display);
+  font-size: 1.2rem;
+  font-weight: 800;
+  color: var(--gold-bright);
+}
+
+.hub-vitrine-banner p {
+  margin: 0;
+  max-width: 600px;
+  font-size: 0.9rem;
+  color: #cbd5e1;
 }
 
 .related-cat-tag {
@@ -1156,7 +1327,8 @@ a {
    ========================================================================== */
 @media (max-width: 960px) {
   .articles-grid,
-  .related-grid {
+  .related-grid,
+  .hub-offers-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
@@ -1173,7 +1345,8 @@ a {
   .pros-cons-grid,
   .articles-grid,
   .related-grid,
-  .category-hubs-grid {
+  .category-hubs-grid,
+  .hub-offers-grid {
     grid-template-columns: 1fr;
   }
 
