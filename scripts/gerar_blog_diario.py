@@ -1,22 +1,30 @@
 #!/usr/bin/env python3
 """
-CharmePro — Gerador incremental diário de artigos SEO para /blog/.
+CharmePro — Gerador e auditor incremental diário do Blog SEO (/blog/).
 
-Regras garantidas:
-- Lê produtos de `produtos.json` sem alterar o arquivo original;
-- Controla histórico em `blog/artigos.json` para NUNCA apagar, sobrescrever
-  ou quebrar páginas já publicadas em `/blog/<slug>.html`;
-- Gera N novas páginas por execução (padrão: 3 por dia), priorizando
-  diversidade de categorias e produtos de alta procura/avaliação;
-- Produz guias editoriais informativos (para quem serve, o que importa na
-  escolha, prós, pontos de atenção, tabela comparativa custo-benefício vs.
-  modelo premium/top de linha e FAQ);
-- Inclui GA4 (G-5V9TD7VLM9), canonical, Open Graph, JSON-LD (BlogPosting +
-  BreadcrumbList) e link natural com UTM para a vitrine principal;
-- Atualiza automaticamente `/blog/index.html`, `/sitemap.xml` e `/robots.txt`.
+Funcionalidades:
+1. Validação de catálogo e auditoria (`--audit`):
+   - Verifica se cada produto publicado existe em `produtos.json`, possui URL
+     válida (`affiliateUrl` https://...) e está ativo/disponível;
+   - Remove o HTML de `/blog/`, remove de `blog/artigos.json` e regenera
+     `/blog/index.html` e `/sitemap.xml` caso o produto esteja fora de linha,
+     sem URL ou marcado como indisponível;
+   - Se o produto exato não estiver disponível, permite buscar um produto
+     similar ativo na mesma categoria e sinalizar no artigo que se trata de
+     uma alternativa equivalente (`--replace-unavailable` ou `--product-id`).
+2. Bloco "Onde comprar" dentro do corpo e no final de cada artigo com nome,
+   preço atual formatado de `produtos.json`, aviso de variação de preço/estoque
+   e link com UTM (`utm_source=blog&utm_medium=seo&utm_campaign=<slug>`).
+3. Tabela comparativa em 4 colunas:
+   Critério | Seu produto (CharmePro + preço) | Top de linha de referência | O que muda na prática
+   com linha de preço/custo-benefício destacando a economia estimada e uso de
+   "A confirmar no anúncio" sempre que um dado não constar no catálogo.
+4. Geração incremental (`--count N`) preservando artigos válidos já publicados,
+   com GA4 (`G-5V9TD7VLM9`), canonical, Open Graph e JSON-LD.
 
 Uso:
-  python3 scripts/gerar_blog_diario.py --count 3
+  python3 scripts/gerar_blog_diario.py --audit --refresh-existing --count 3
+  python3 scripts/gerar_blog_diario.py --audit --refresh-existing --count 0
 """
 
 from __future__ import annotations
@@ -44,6 +52,20 @@ BLOG_INDEX_PATH = BLOG_DIR / "index.html"
 SITEMAP_PATH = ROOT_DIR / "sitemap.xml"
 ROBOTS_PATH = ROOT_DIR / "robots.txt"
 
+UNAVAILABLE_STATUSES = {
+    "indisponivel",
+    "indisponível",
+    "inativo",
+    "inactive",
+    "unavailable",
+    "out_of_stock",
+    "fora_de_linha",
+    "discontinued",
+    "pausado",
+    "paused",
+    "esgotado",
+}
+
 GA4_HEAD_SNIPPET = f"""  <!-- Google tag (gtag.js) -->
   <script async src="https://www.googletagmanager.com/gtag/js?id={GA4_ID}"></script>
   <script>
@@ -58,7 +80,30 @@ FAVICON_LINK = (
     """<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2308090C'/%3E%3Crect x='4' y='4' width='56' height='56' rx='11' fill='none' stroke='%23F5C518' stroke-width='3'/%3E%3Ctext x='50%25' y='55%25' dominant-baseline='middle' text-anchor='middle' font-family='Arial,sans-serif' font-weight='800' font-size='32' fill='%23F5C518'%3EC%3C/text%3E%3C/svg%3E" />"""
 )
 
-# Guias editoriais aprofundados por categoria
+# Referências de faixa "Top de linha" por categoria (para cálculo transparente de economia estimada)
+CATEGORY_TOP_REF: dict[str, dict[str, Any]] = {
+    "celulares-e-telefones": {
+        "smartphone": {"label": "Smartphone topo de linha (faixa premium)", "ref_price": 4500.0},
+        "accessory": {"label": "Acessório / áudio premium de referência", "ref_price": 690.0},
+    },
+    "eletronicos-audio-e-video": {
+        "audio": {"label": "Fone / caixa de som topo de linha (ANC / Hi-Fi)", "ref_price": 890.0},
+        "video": {"label": "Equipamento de vídeo / conectividade premium", "ref_price": 1800.0},
+    },
+    "informatica": {
+        "default": {"label": "Periférico / equipamento profissional topo de linha", "ref_price": 750.0},
+    },
+    "acessorios-para-veiculos": {
+        "default": {"label": "Equipamento automotivo profissional / oficina", "ref_price": 650.0},
+    },
+    "eletrodomesticos": {
+        "default": {"label": "Eletrodoméstico linha inox / digital premium", "ref_price": 890.0},
+    },
+    "esportes-e-fitness": {
+        "default": {"label": "Suplemento importado / linha isolada ou Creapure", "ref_price": 260.0},
+    },
+}
+
 CATEGORY_EDITORIAL: dict[str, dict[str, Any]] = {
     "celulares-e-telefones": {
         "noun": "smartphone e acessório mobile",
@@ -82,13 +127,6 @@ CATEGORY_EDITORIAL: dict[str, dict[str, Any]] = {
             "Conferir sempre compatibilidade de voltagem, padrão de cabo ou modelo exato antes da compra",
             "Versões de entrada podem não trazer recursos avançados presentes em linhas topo de linha",
         ],
-        "table_rows": [
-            ("Perfil de uso", "Rotina diária intensa: mensagens, vídeos, apps de banco, fotos casuais e mobilidade", "Uso profissional pesado: edição de vídeo 4K, jogos no máximo e fotografia avançada"),
-            ("Desempenho e recursos", "Entrega o essencial com fluidez e foco no que mais se usa no dia a dia", "Processadores de ponta, materiais nobres e extras como zoom óptico avançado"),
-            ("Autonomia / praticidade", "Foco em bateria duradoura e compatibilidade ampla no uso cotidiano", "Carregamento ultrarrápido, recarga sem fio e ecossistema integrado"),
-            ("Investimento típico", "Faixa acessível com alto retorno prático por real investido", "Investimento elevado, compensando apenas se você usar os recursos extras"),
-            ("Quando escolher", "Quando a prioridade é resolver bem o dia a dia sem pagar por recursos ociosos", "Quando o aparelho é ferramenta principal de produção de conteúdo ou trabalho técnico"),
-        ],
     },
     "eletronicos-audio-e-video": {
         "noun": "equipamento de áudio, vídeo e entretenimento",
@@ -110,13 +148,6 @@ CATEGORY_EDITORIAL: dict[str, dict[str, Any]] = {
         "cons_base": [
             "Em ambientes muito iluminados (projetores) ou muito barulhentos (fones), o desempenho varia conforme o cenário",
             "Checar se acessórios extras (como pilhas, cabos específicos ou suportes) acompanham a embalagem",
-        ],
-        "table_rows": [
-            ("Qualidade audiovisual", "Som limpo e imagem satisfatória para sala, quarto, estudos e deslocamentos", "Fidelidade de estúdio, cancelamento ativo de ponta e contraste superior"),
-            ("Conectividade", "Bluetooth atual, Wi-Fi estável e comandos práticos no próprio dispositivo", "Codecs sem perdas (LDAC/aptX), multiponto avançado e calibração via app completo"),
-            ("Construção", "Leve, funcional e pensado para uso frequente sem exigir cuidados extremos", "Acabamento metálico, vedação reforçada e drivers/lentes de categoria superior"),
-            ("Investimento típico", "Valor competitivo que entrega a maior parte dos benefícios práticos", "Preço 2x a 4x maior, focado em audiófilos ou setups de cinema em casa"),
-            ("Quando escolher", "Para melhorar rapidamente sua rotina de música, TV ou home office gastando com inteligência", "Quando fidelidade máxima de áudio/vídeo é prioridade absoluta no seu espaço"),
         ],
     },
     "informatica": {
@@ -140,13 +171,6 @@ CATEGORY_EDITORIAL: dict[str, dict[str, Any]] = {
             "Itens digitais ou insumos específicos exigem conferir região da conta, bitola ou especificações antes de finalizar",
             "Para uso industrial ou competitivo profissional, pode valer comparar com versões dedicadas",
         ],
-        "table_rows": [
-            ("Aplicação principal", "Home office, estudos, projetos maker e lazer diário com ótimo rendimento", "Estações de trabalho pesadas, e-sports competitivo ou produção industrial contínua"),
-            ("Precisão e desempenho", "Atende com folga tarefas cotidianas e entrega resultados previsíveis", "Tolerâncias mínimas, latência ultrabaixa e ajustes avançados de hardware/software"),
-            ("Durabilidade", "Boa vida útil para rotina doméstica e escritórios de pequeno/médio porte", "Componentes reforçados preparados para ciclos extremos de operação"),
-            ("Investimento típico", "Equilibrado e fácil de encaixar no orçamento de upgrades graduais", "Custo elevado, justificado quando cada milissegundo ou detalhe técnico gera receita"),
-            ("Quando escolher", "Quando você busca confiabilidade imediata sem superdimensionar o investimento", "Quando a atividade exige performance de nicho em nível profissional"),
-        ],
     },
     "acessorios-para-veiculos": {
         "noun": "acessório automotivo e de manutenção",
@@ -168,13 +192,6 @@ CATEGORY_EDITORIAL: dict[str, dict[str, Any]] = {
         "cons_base": [
             "Sempre conferir voltagem (12V, 127V/220V ou bivolt) e medidas compatíveis com seu veículo",
             "Equipamentos compactos são feitos para manutenção periódica e emergências, não para uso contínuo de oficina",
-        ],
-        "table_rows": [
-            ("Cenário ideal", "Uso particular em casa, viagens, garagem e emergências urbanas", "Oficinas mecânicas, estética automotiva profissional e uso contínuo diário"),
-            ("Potência e autonomia", "Dimensionado para calibrar, limpar ou recarregar com agilidade pontual", "Motores industriais de alto ciclo contínuo e pressão/corrente superiores"),
-            ("Portabilidade", "Leve e fácil de guardar no porta-malas ou baú da moto", "Equipamento maior, mais pesado e geralmente estacionário"),
-            ("Investimento típico", "Custo acessível que se paga rapidamente evitando guincho ou serviços avulsos", "Alto investimento inicial voltado para operação comercial"),
-            ("Quando escolher", "Para ter autonomia, cuidado preventivo e tranquilidade no uso pessoal do veículo", "Quando o equipamento será usado comercialmente várias horas por dia"),
         ],
     },
     "eletrodomesticos": {
@@ -198,13 +215,6 @@ CATEGORY_EDITORIAL: dict[str, dict[str, Any]] = {
             "Atenção redobrada à voltagem correta (127 V ou 220 V) da sua residência",
             "Modelos mais compactos podem exigir dividir preparos grandes em duas etapas",
         ],
-        "table_rows": [
-            ("Tamanho e capacidade", "Ideal para uso individual, casais e famílias de pequeno a médio porte", "Alta capacidade para grandes receitas, ambientes amplos ou uso intenso"),
-            ("Recursos e controles", "Controles diretos, práticos e fáceis de operar no dia a dia", "Painéis digitais completos, programas automáticos, timer avançado e sensores"),
-            ("Manutenção e peças", "Limpeza simples e reposição acessível de filtros, copos ou acessórios", "Materiais inox reforçados e garantia/acabamento diferenciados"),
-            ("Investimento típico", "Faixa equilibrada com ótimo retorno em economia de tempo", "Faixa premium voltada a quem busca acabamento sofisticado e funções extras"),
-            ("Quando escolher", "Quando o objetivo é eficiência diária e bom aproveitamento de espaço e orçamento", "Quando você cozinha ou utiliza o aparelho em alto volume todos os dias"),
-        ],
     },
     "esportes-e-fitness": {
         "noun": "suplemento e item para treino e bem-estar",
@@ -227,13 +237,6 @@ CATEGORY_EDITORIAL: dict[str, dict[str, Any]] = {
             "Conferir restrições alimentares (lactose, saborizantes ou alergênicos) na tabela nutricional",
             "Suplementos complementam — e não substituem — uma alimentação equilibrada e acompanhamento profissional",
         ],
-        "table_rows": [
-            ("Formulação e foco", "Fórmula direta ao ponto para constância diária e rendimento mensal", "Fórmulas isoladas/hidrolisadas ou selos internacionais (ex.: Creapure) específicos"),
-            ("Custo por porção", "Muito competitivo, facilitando manter o uso contínuo mês a mês", "Custo por dose mais alto, focado em necessidades dietéticas restritas"),
-            ("Praticidade", "Embalagens versáteis com boa diluição e preparo rápido", "Perfis de absorção ou sabores gourmet diferenciados"),
-            ("Investimento típico", "Ideal para quem prioriza constância sem pesar no orçamento mensal", "Indicado para atletas ou dietas com restrição estrita de carboidratos/lactose"),
-            ("Quando escolher", "Quando o foco é manter regularidade nos treinos com excelente custo por dose", "Quando há necessidade específica de proteína isolada ou certificação especial"),
-        ],
     },
 }
 
@@ -243,12 +246,18 @@ TITLE_TEMPLATES = [
     "Como escolher {cat_noun}: análise prática do {short_name}",
 ]
 
+STOPWORDS_TAIL = {
+    "e", "de", "da", "do", "das", "dos", "com", "para", "por", "em", "a", "o", "no", "na", "um", "uma",
+}
+
 
 def now_brasilia() -> datetime:
     return datetime.now(BRASILIA_TZ)
 
 
-STOPWORDS_TAIL = {"e", "de", "da", "do", "das", "dos", "com", "para", "por", "em", "a", "o", "no", "na", "um", "uma"}
+def format_brl(value: float) -> str:
+    formatted = f"{value:,.2f}"
+    return "R$ " + formatted.replace(",", "X").replace(".", ",").replace("X", ".")
 
 
 def slugify(text: str, max_len: int = 48) -> str:
@@ -287,45 +296,242 @@ def format_date_br(iso_date: str) -> str:
         return iso_date
 
 
-def extract_specs(product: dict[str, Any]) -> list[str]:
-    """Extrai especificações objetivas do título e metadados para enriquecer o guia."""
+def is_product_active(product: dict[str, Any] | None) -> tuple[bool, str]:
+    """Valida se o produto existe, tem link válido, preço > 0 e status ativo/disponível."""
+    if not isinstance(product, dict):
+        return False, "produto ausente em produtos.json"
+
+    pid = str(product.get("productId") or "").strip()
+    if not pid:
+        return False, "sem productId"
+
+    url = str(product.get("affiliateUrl") or product.get("url") or "").strip()
+    if not re.match(r"^https?://[^\s]+$", url):
+        return False, "sem URL válida"
+
+    img = str(product.get("image") or "").strip()
+    if not re.match(r"^https?://[^\s]+$", img):
+        return False, "sem imagem válida"
+
+    try:
+        price = float(product.get("price") or 0)
+    except (TypeError, ValueError):
+        price = 0.0
+    if price <= 0:
+        return False, "preço inválido ou zerado"
+
+    # Verifica campos opcionais de status / disponibilidade
+    for bool_field in ("available", "ativo", "active", "inStock", "emEstoque", "disponivel"):
+        if bool_field in product and product[bool_field] is False:
+            return False, f"marcado como indisponível ({bool_field}=false)"
+
+    status_val = str(product.get("status") or "").strip().lower()
+    if status_val and status_val in UNAVAILABLE_STATUSES:
+        return False, f"status='{status_val}'"
+
+    return True, "ok"
+
+
+def extract_verified_facts(product: dict[str, Any]) -> dict[str, str]:
+    """
+    Extrai SOMENTE especificações comprovadamente presentes no título/campos de produtos.json.
+    Quando um dado não consta no catálogo, retorna explicitamente 'A confirmar no anúncio'.
+    """
+    title = str(product.get("title") or "")
+    t_low = title.lower()
+
+    def first_match(pattern: str) -> str | None:
+        m = re.search(pattern, title, flags=re.IGNORECASE)
+        return re.sub(r"\s+", " ", m.group(0)).strip() if m else None
+
+    storage = first_match(r"\b\d+(?:[.,]\d+)?\s*(?:GB|TB)\b(?!\s*RAM)")
+    ram = first_match(r"\b\d+\s*GB\s*RAM\b")
+    camera = first_match(r"\b\d+(?:[.,]\d+)?\s*MP\b")
+    battery_mah = first_match(r"\b\d{4,5}\s*mAh\b")
+    battery_hours = first_match(r"\b\d+\s*(?:h|hs|horas)\b")
+    screen = first_match(r"(?:tela\s*(?:de\s*)?)?\b\d+[.,]\d+\s*(?:\"|pol|polegadas)?\b")
+    connectivity = []
+    for pat in (r"\b5G\b", r"\b4G\b", r"\bNFC\b", r"\bWi-?Fi\s*6?\b", r"\bBluetooth\s*\d(?:[.,]\d)?\b", r"\bUSB-?C\b"):
+        m = first_match(pat)
+        if m:
+            connectivity.append(m)
+    protection = first_match(r"\bIP\d{2}\b")
+    power_w = first_match(r"\b\d+(?:[.,]\d+)?\s*(?:W|RMS)\b")
+    capacity = first_match(r"\b\d+(?:[.,]\d+)?\s*(?:L|ml|kg|g|cápsulas|capsulas|unidades|folhas)\b")
+    voltage = first_match(r"\b(?:bivolt|127\s*V|220\s*V|12\s*V)\b")
+
+    rating_val = product.get("rating")
+    reviews_num = int(product.get("reviewsNumber") or 0)
+    if rating_val is not None:
+        if reviews_num >= 1000:
+            rev_str = f"{reviews_num / 1000:.1f} mil".replace(".", ",")
+            reputation = f"Nota {float(rating_val):.1f}★ ({rev_str} avaliações)"
+        elif reviews_num > 0:
+            reputation = f"Nota {float(rating_val):.1f}★ ({reviews_num} avaliações)"
+        else:
+            reputation = f"Nota {float(rating_val):.1f}★ no catálogo"
+    else:
+        reputation = "A confirmar no anúncio"
+
+    shipping = "Frete grátis indicado no catálogo" if product.get("freeShipping") else "A confirmar no anúncio (depende do CEP)"
+
+    return {
+        "storage": storage or "A confirmar no anúncio",
+        "ram": ram or "A confirmar no anúncio",
+        "camera": camera or "A confirmar no anúncio",
+        "battery": battery_mah or battery_hours or "A confirmar no anúncio",
+        "screen": screen or "A confirmar no anúncio",
+        "connectivity": ", ".join(connectivity) if connectivity else "A confirmar no anúncio",
+        "protection": protection or ("Resistência à água citada no título" if "água" in t_low or "imperme" in t_low else "A confirmar no anúncio"),
+        "power": power_w or "A confirmar no anúncio",
+        "capacity": capacity or "A confirmar no anúncio",
+        "voltage": voltage or "A confirmar no anúncio",
+        "reputation": reputation,
+        "shipping": shipping,
+    }
+
+
+def extract_spec_chips(product: dict[str, Any]) -> list[str]:
+    """Chips objetivos extraídos apenas de dados reais do catálogo."""
     title = str(product.get("title", ""))
     specs: list[str] = []
-
     patterns = [
         r"\b\d+(?:[.,]\d+)?\s*(?:GB|TB)\b",
         r"\b\d+\s*GB\s*RAM\b",
         r"\b\d+(?:[.,]\d+)?\s*MP\b",
         r"\b5G\b|\b4G\b|\bNFC\b|\bWi-?Fi\s*6?\b|\bBluetooth\s*\d(?:[.,]\d)?\b",
         r"\b\d{4,5}\s*mAh\b",
+        r"\b\d+\s*(?:H|hs)\b",
         r"\b\d+(?:[.,]\d+)?\s*W\b",
-        r"\b\d+(?:[.,]\d+)?\s*L\b",
-        r"\b\d+\s*(?:cm|mm|m|kg|g|ml)\b",
+        r"\b\d+(?:[.,]\d+)?\s*(?:L|kg|g|ml)\b",
         r"\bIP\d{2}\b|\bBivolt\b|\b4K\b|\bCat6\b",
     ]
     seen_lower: set[str] = set()
     for pat in patterns:
         for match in re.findall(pat, title, flags=re.IGNORECASE):
             val = re.sub(r"\s+", " ", match).strip()
-            key = val.lower()
-            if key not in seen_lower:
-                seen_lower.add(key)
+            if val.lower() not in seen_lower:
+                seen_lower.add(val.lower())
                 specs.append(val)
-            if len(specs) >= 5:
+            if len(specs) >= 4:
                 break
-        if len(specs) >= 5:
+        if len(specs) >= 4:
             break
 
-    rating = product.get("rating")
-    if rating is not None:
-        specs.append(f"Avaliação {float(rating):.1f}★")
-    rank = product.get("rank")
-    if rank:
-        specs.append(f"Top #{int(rank)} na categoria")
+    if product.get("rating") is not None:
+        specs.append(f"Nota {float(product['rating']):.1f}★")
+    if product.get("rank"):
+        specs.append(f"Top #{int(product['rank'])} na categoria")
     if product.get("freeShipping"):
-        specs.append("Opção com Frete Grátis")
-
+        specs.append("Frete Grátis")
     return specs[:6]
+
+
+def get_top_line_reference(product: dict[str, Any]) -> tuple[str, float]:
+    cat = str(product.get("categorySlug", ""))
+    t_low = str(product.get("title", "")).lower()
+    price = float(product["price"])
+
+    if cat == "celulares-e-telefones":
+        is_phone = any(k in t_low for k in ("smartphone", "celular", "iphone", "galaxy a", "moto g"))
+        ref = CATEGORY_TOP_REF[cat]["smartphone" if is_phone else "accessory"]
+    elif cat == "eletronicos-audio-e-video":
+        is_audio = any(k in t_low for k in ("fone", "buds", "caixa de som", "boombox", "headset"))
+        ref = CATEGORY_TOP_REF[cat]["audio" if is_audio else "video"]
+    else:
+        ref = CATEGORY_TOP_REF.get(cat, {}).get(
+            "default",
+            {"label": "Modelo topo de linha da categoria", "ref_price": max(price * 2.2, 500.0)},
+        )
+
+    ref_price = float(ref["ref_price"])
+    # Se o produto já for mais caro que a faixa média de referência, ajusta a faixa para topo premium real
+    if price >= ref_price * 0.9:
+        ref_price = round(price * 1.35, -1)
+    return str(ref["label"]), ref_price
+
+
+def build_comparison_rows(product: dict[str, Any]) -> list[tuple[str, str, str, str]]:
+    """
+    Gera linhas da tabela comparativa em 4 colunas:
+    (Critério, Seu produto CharmePro + preço, Top de linha de referência, O que muda na prática)
+    Sem inventar especificações: usa 'A confirmar no anúncio' quando faltar dado no catálogo.
+    """
+    facts = extract_verified_facts(product)
+    price = float(product["price"])
+    orig_price = product.get("originalPrice")
+    discount = int(product.get("discountPercent") or 0)
+    cat = str(product.get("categorySlug", ""))
+    t_low = str(product.get("title", "")).lower()
+
+    top_label, top_price = get_top_line_reference(product)
+    savings = max(0.0, top_price - price)
+
+    # Linha 1 (obrigatória): Preço e custo-benefício com economia estimada
+    price_cell = format_brl(price)
+    if discount > 0 and isinstance(orig_price, (int, float)) and float(orig_price) > price:
+        price_cell += f" ({discount}% OFF sobre {format_brl(float(orig_price))})"
+    top_price_cell = f"Faixa de ~{format_brl(top_price)} (referência de mercado)"
+    if savings >= 20:
+        practical_price = (
+            f"Economia estimada de cerca de {format_brl(savings)} em relação a um {top_label.lower()}, "
+            f"mantendo o essencial para o uso diário."
+        )
+    else:
+        practical_price = "Produto já posicionado em faixa avançada da categoria; vale comparar garantia e extras."
+
+    rows: list[tuple[str, str, str, str]] = [
+        ("Preço / Custo-benefício", price_cell, top_price_cell, practical_price),
+    ]
+
+    if cat == "celulares-e-telefones" and any(k in t_low for k in ("smartphone", "celular", "iphone", "galaxy a", "moto g")):
+        mem_text = (
+            f"{facts['storage']} / {facts['ram']}"
+            if facts["ram"] != "A confirmar no anúncio"
+            else facts["storage"]
+        )
+        rows.extend([
+            ("Memória e espaço", mem_text, "256 GB a 1 TB / 8 GB a 16 GB RAM", "Para apps de rotina, espaço amplo evita falta de memória; RAM extra só pesa em jogos pesados e edição."),
+            ("Câmera / Bateria", f"Câmera: {facts['camera']} • Bateria: {facts['battery']}", "Conjunto multi-lentes óptico e recarga ultrarrápida", "Entrega registros práticos no dia a dia; o topo de linha ganha principalmente em zoom óptico e vídeo noturno."),
+            ("Conectividade", facts["connectivity"], "5G, Wi-Fi 6E/7, NFC e eSIM completo", "Atende bem pagamentos e redes móveis; recursos avançados dependem da cobertura e do perfil de uso."),
+            ("Reputação e entrega", f"{facts['reputation']} • {facts['shipping']}", "Alta reputação, porém ticket muito mais alto", "Permite comprar com forte prova social sem imobilizar um orçamento alto."),
+        ])
+    elif cat == "eletronicos-audio-e-video" or ("fone" in t_low or "buds" in t_low):
+        rows.extend([
+            ("Conectividade", facts["connectivity"], "Bluetooth de última geração + codecs Hi-Res / multiponto", "Conexão prática no dia a dia; codecs avançados fazem diferença perceptível apenas em áudio lossless."),
+            ("Autonomia / Potência", f"Autonomia: {facts['battery']} • Potência: {facts['power']}", "Bateria estendida com recarga sem fio e drivers premium", "Resolve estudos, treinos e chamadas com folga; o topo de linha soma acabamento e isolamento mais refinados."),
+            ("Proteção / Resistência", facts["protection"], "Certificação IP avançada e materiais metálicos", "Proteção básica já cobre uso cotidiano e suor; vedação superior interessa em chuva forte ou uso extremo."),
+            ("Reputação e entrega", f"{facts['reputation']} • {facts['shipping']}", "Garantia estendida e ecossistema proprietário", "Ótimo ponto de entrada com avaliação comprovada por milhares de compradores."),
+        ])
+    elif cat == "esportes-e-fitness":
+        rows.extend([
+            ("Volume / Embalagem", facts["capacity"], "Embalagens importadas ou selo especial (ex.: Creapure)", "Embalagens maiores reduzem o custo por dose e facilitam manter constância mês a mês."),
+            ("Formulação / Pureza", "Dados conforme rótulo do produto (a confirmar na tabela nutricional)", "Versões isoladas/hidrolisadas com zero lactose ou laudo internacional", "Para a maioria dos praticantes, regularidade e dieta pesam mais do que frações mínimas de absorção."),
+            ("Reputação e entrega", f"{facts['reputation']} • {facts['shipping']}", "Alta reputação com preço por porção bem superior", "Permite manter a suplementação contínua sem pesar no orçamento mensal."),
+            ("Garantia / Procedência", "A confirmar no anúncio (conferir loja oficial e lote)", "Distribuidor oficial / selo de autenticidade", "Sempre verificar vendedor autorizado e validade na página da oferta."),
+        ])
+    elif cat == "eletrodomesticos":
+        rows.extend([
+            ("Potência e capacidade", f"Potência: {facts['power']} • Capacidade: {facts['capacity']}", "Alta potência, painéis digitais completos e maior litragem", "Resolve com folga a rotina doméstica; modelos premium compensam em famílias grandes ou uso intenso."),
+            ("Voltagem / Instalação", facts["voltage"], "Opções bivolt ou linha inox de embutir", "Conferir sempre a voltagem correta (127 V / 220 V) antes de finalizar a compra."),
+            ("Reputação e entrega", f"{facts['reputation']} • {facts['shipping']}", "Acabamento premium e recursos extras de programação", "Entrega agilidade imediata na cozinha ou climatização gastando bem menos."),
+            ("Garantia / Assistência", "A confirmar no anúncio (consultar prazo do fabricante)", "Garantia estendida e linha premium da marca", "Marcas populares costumam ter reposição mais simples de peças e acessórios."),
+        ])
+    elif cat == "acessorios-para-veiculos":
+        rows.extend([
+            ("Potência / Voltagem", f"Potência: {facts['power']} • Voltagem: {facts['voltage']}", "Equipamento de ciclo contínuo para oficina profissional", "Atende muito bem emergências e manutenção particular em casa ou na garagem."),
+            ("Proteção / Uso", facts["protection"], "Vedação industrial e carcaça reforçada", "Leve e prático para levar no porta-malas; a linha profissional só compensa em uso comercial diário."),
+            ("Reputação e entrega", f"{facts['reputation']} • {facts['shipping']}", "Suporte técnico corporativo com custo bem superior", "Custo acessível que se paga rapidamente evitando serviços avulsos."),
+            ("Garantia / Compatibilidade", "A confirmar no anúncio (checar modelo do veículo)", "Especificação sob medida / linha profissional", "Conferir medidas, amperagem e aplicação exata no seu carro ou moto."),
+        ])
+    else:
+        rows.extend([
+            ("Especificações do catálogo", f"Capacidade/medida: {facts['capacity']} • Conexão: {facts['connectivity']}", "Linha profissional de alta precisão / baixa latência", "Entrega consistência para home office, estudos e lazer sem superdimensionar o gasto."),
+            ("Compatibilidade / Garantia", "A confirmar no anúncio (conferir plataforma e versão)", "Suporte corporativo e recursos extras de software", "Verifique compatibilidade exata com seu equipamento antes de concluir."),
+            ("Reputação e entrega", f"{facts['reputation']} • {facts['shipping']}", "Alta durabilidade em uso corporativo extremo", "Boa relação entre estabilidade, preço e facilidade de reposição."),
+        ])
+
+    return rows
 
 
 def product_priority_score(product: dict[str, Any]) -> float:
@@ -343,51 +549,87 @@ def product_priority_score(product: dict[str, Any]) -> float:
     )
 
 
-def load_products() -> list[dict[str, Any]]:
-    if not PRODUCTS_PATH.exists():
-        raise FileNotFoundError(f"Arquivo não encontrado: {PRODUCTS_PATH}")
-    data = json.loads(PRODUCTS_PATH.read_text(encoding="utf-8"))
-    products = data if isinstance(data, list) else data.get("products", [])
-    return [p for p in products if p.get("productId") and p.get("title") and p.get("image")]
+def load_products(products_path: Path = PRODUCTS_PATH) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+    if not products_path.exists():
+        raise FileNotFoundError(f"Arquivo não encontrado: {products_path}")
+    data = json.loads(products_path.read_text(encoding="utf-8"))
+    raw_list = data if isinstance(data, list) else data.get("products", [])
+    by_id: dict[str, dict[str, Any]] = {}
+    active_list: list[dict[str, Any]] = []
+    for p in raw_list:
+        pid = str(p.get("productId") or "").strip()
+        if pid:
+            by_id[pid] = p
+        ok, _ = is_product_active(p)
+        if ok:
+            active_list.append(p)
+    return active_list, by_id
 
 
-def load_articles_db() -> dict[str, Any]:
-    if not ARTICLES_DB_PATH.exists():
-        return {"site": "CharmePro", "updatedAt": "", "articles": []}
-    data = json.loads(ARTICLES_DB_PATH.read_text(encoding="utf-8"))
+def load_articles_db(db_path: Path = ARTICLES_DB_PATH) -> dict[str, Any]:
+    if not db_path.exists():
+        return {"site": "CharmePro", "updatedAt": "", "total": 0, "articles": []}
+    data = json.loads(db_path.read_text(encoding="utf-8"))
     if not isinstance(data.get("articles"), list):
         data["articles"] = []
     return data
 
 
-def save_articles_db(db: dict[str, Any]) -> None:
-    BLOG_DIR.mkdir(parents=True, exist_ok=True)
-    ARTICLES_DB_PATH.write_text(
-        json.dumps(db, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
+def save_articles_db(db: dict[str, Any], db_path: Path = ARTICLES_DB_PATH) -> None:
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    db_path.write_text(json.dumps(db, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def find_similar_product(
+    category_slug: str,
+    reference_title: str,
+    reference_price: float | None,
+    active_products: list[dict[str, Any]],
+    exclude_ids: set[str],
+) -> dict[str, Any] | None:
+    """Encontra o produto ativo mais similar na mesma categoria (por palavras-chave + faixa de preço)."""
+    same_cat = [
+        p for p in active_products
+        if str(p.get("categorySlug")) == category_slug and str(p.get("productId")) not in exclude_ids
+    ]
+    if not same_cat:
+        return None
+
+    ref_tokens = {
+        tok for tok in re.findall(r"[a-z0-9]{3,}", unicodedata.normalize("NFKD", reference_title).encode("ascii", "ignore").decode("ascii").lower())
+        if tok not in STOPWORDS_TAIL
+    }
+
+    def similarity(p: dict[str, Any]) -> float:
+        p_tokens = set(
+            re.findall(r"[a-z0-9]{3,}", unicodedata.normalize("NFKD", str(p.get("title", ""))).encode("ascii", "ignore").decode("ascii").lower())
+        )
+        overlap = len(ref_tokens & p_tokens) * 10.0
+        price_sim = 0.0
+        if reference_price and reference_price > 0:
+            ratio = abs(float(p["price"]) - reference_price) / max(reference_price, 1.0)
+            price_sim = max(0.0, 12.0 - ratio * 15.0)
+        return overlap + price_sim + product_priority_score(p) * 0.25
+
+    same_cat.sort(key=similarity, reverse=True)
+    return same_cat[0]
 
 
 def pick_next_products(
-    products: list[dict[str, Any]],
+    active_products: list[dict[str, Any]],
     existing_articles: list[dict[str, Any]],
     count: int,
 ) -> list[dict[str, Any]]:
-    """Seleciona próximos produtos sem artigo, priorizando diversidade de categorias."""
     published_ids = {str(a.get("productId", "")) for a in existing_articles}
-    candidates = [p for p in products if str(p.get("productId", "")) not in published_ids]
-    if not candidates:
+    candidates = [p for p in active_products if str(p.get("productId", "")) not in published_ids]
+    if not candidates or count <= 0:
         return []
 
-    # Ordena por relevância editorial/procura
     candidates.sort(key=product_priority_score, reverse=True)
-
-    # Conta categorias recentes nos últimos artigos para alternar bem
     recent_cats = [str(a.get("categorySlug", "")) for a in existing_articles[:3]]
     picked: list[dict[str, Any]] = []
     picked_cats: set[str] = set()
 
-    # Passada 1: evita repetir categoria no mesmo lote e nos 3 artigos mais recentes
     for p in candidates:
         if len(picked) >= count:
             break
@@ -396,7 +638,6 @@ def pick_next_products(
             picked.append(p)
             picked_cats.add(cat)
 
-    # Passada 2: evita repetir categoria no mesmo lote
     for p in candidates:
         if len(picked) >= count:
             break
@@ -407,7 +648,6 @@ def pick_next_products(
             picked.append(p)
             picked_cats.add(cat)
 
-    # Passada 3: completa se restarem poucas categorias
     for p in candidates:
         if len(picked) >= count:
             break
@@ -417,18 +657,59 @@ def pick_next_products(
     return picked
 
 
-def build_unique_slug(product: dict[str, Any], existing_slugs: set[str]) -> str:
-    base = slugify(clean_short_name(product["title"], 52))
+def build_unique_slug(product: dict[str, Any], existing_slugs: set[str], blog_dir: Path = BLOG_DIR) -> str:
+    base = slugify(clean_short_name(product["title"], 50))
     candidate = f"{base}-guia-de-compra"
-    if candidate not in existing_slugs and not (BLOG_DIR / f"{candidate}.html").exists():
+    if candidate not in existing_slugs and not (blog_dir / f"{candidate}.html").exists():
         return candidate
     pid = str(product["productId"]).lower()
     candidate = f"{base}-{pid}"
     idx = 2
-    while candidate in existing_slugs or (BLOG_DIR / f"{candidate}.html").exists():
+    while candidate in existing_slugs or (blog_dir / f"{candidate}.html").exists():
         candidate = f"{base}-{pid}-{idx}"
         idx += 1
     return candidate
+
+
+def render_where_to_buy_block(
+    product: dict[str, Any],
+    utm_url: str,
+    dark: bool = False,
+    heading_label: str = "Onde comprar",
+) -> str:
+    price = float(product["price"])
+    orig_price = product.get("originalPrice")
+    discount = int(product.get("discountPercent") or 0)
+    affiliate_url = str(product["affiliateUrl"]).strip()
+
+    old_html = ""
+    if isinstance(orig_price, (int, float)) and float(orig_price) > price:
+        old_html = f'<span class="wtb-price-old">De {html.escape(format_brl(float(orig_price)))}</span>'
+    disc_html = f'<span class="wtb-discount-tag">{discount}% OFF</span>' if discount > 0 else ""
+
+    variant_cls = " where-to-buy--dark" if dark else ""
+    cta_label = "Ver oferta na vitrine CharmePro →" if not dark else "Explorar vitrine CharmePro →"
+
+    return f"""          <aside class="where-to-buy{variant_cls}" aria-label="{html.escape(heading_label)}">
+            <div class="wtb-info">
+              <span class="wtb-kicker">{html.escape(heading_label)}</span>
+              <h2 class="wtb-title">{html.escape(product['title'])}</h2>
+              <div class="wtb-price-row">
+                {old_html}
+                <span class="wtb-price-now">{html.escape(format_brl(price))}</span>
+                {disc_html}
+              </div>
+              <p class="wtb-disclaimer">
+                Preço de referência obtido no catálogo CharmePro. Preço, frete e estoque podem variar a qualquer momento no Mercado Livre.
+              </p>
+            </div>
+            <div class="wtb-actions">
+              <a href="{html.escape(utm_url)}" class="btn-showcase-utm">{cta_label}</a>
+              <a href="{html.escape(affiliate_url)}" target="_blank" rel="noopener noreferrer sponsored" class="wtb-secondary-link">
+                Conferir anúncio oficial no Mercado Livre ↗
+              </a>
+            </div>
+          </aside>"""
 
 
 def render_article_html(
@@ -446,23 +727,29 @@ def render_article_html(
     canonical_url = f"{SITE_URL}/blog/{slug}.html"
     utm_url = f"{SITE_URL}/?utm_source=blog&utm_medium=seo&utm_campaign={slug}"
     pub_date = article["publishedAt"]
+    mod_date = article.get("updatedAt") or pub_date
     pub_date_br = format_date_br(pub_date)
     cover_img = article["image"]
     alt_text = f"{article['shortName']} — guia informativo de compra CharmePro na categoria {cat_name}"
 
-    specs = extract_specs(product)
-    specs_html = "".join(
-        f'<span class="spec-chip">{html.escape(sp)}</span>' for sp in specs
-    )
+    specs = extract_spec_chips(product)
+    specs_html = "".join(f'<span class="spec-chip">{html.escape(sp)}</span>' for sp in specs)
 
-    # Prós e pontos de atenção personalizados com sinais reais do produto
+    alt_notice_html = ""
+    if article.get("isAlternative"):
+        orig_name = article.get("replacedTitle") or "o modelo anteriormente pesquisado"
+        alt_notice_html = f"""        <div class="alternative-notice" role="note">
+          <strong>Alternativa equivalente disponível:</strong> {html.escape(orig_name)} não está ativo no catálogo no momento.
+          Selecionamos o <strong>{html.escape(article['shortName'])}</strong> como alternativa equivalente na mesma categoria ({html.escape(cat_name)}).
+        </div>"""
+
     pros = list(editorial["pros_base"])
-    if product.get("rating") and float(product["rating"]) >= 4.8:
+    if product.get("rating") is not None and float(product["rating"]) >= 4.8:
         pros.insert(0, f"Excelente reputação entre compradores (média de {float(product['rating']):.1f}★)")
     if product.get("freeShipping"):
-        pros.append("Costuma aparecer com opção de frete grátis, reduzindo o custo total da compra")
+        pros.append("Indicado com opção de frete grátis no catálogo atual")
     if int(product.get("discountPercent") or 0) >= 25:
-        pros.append("Frequentemente encontrado em condições promocionais relevantes em relação ao preço de tabela")
+        pros.append(f"Condição promocional de destaque ({int(product['discountPercent'])}% OFF no catálogo)")
 
     cons = list(editorial["cons_base"])
     cons.append("Como preços e estoques variam no marketplace, vale conferir a condição atual antes de fechar")
@@ -474,33 +761,41 @@ def render_article_html(
     pros_html = "".join(f"<li>{html.escape(item)}</li>" for item in pros[:4])
     cons_html = "".join(f"<li>{html.escape(item)}</li>" for item in cons[:3])
 
-    table_rows_html = "".join(
-        f"""          <tr>
+    comp_rows = build_comparison_rows(product)
+    top_label, _ = get_top_line_reference(product)
+    col_prod_header = f"{article['shortName']} (CharmePro — {format_brl(float(product['price']))})"
+
+    table_rows_html = "\n".join(
+        f"""          <tr{' class="row-highlight"' if idx == 0 else ''}>
             <td>{html.escape(criterio)}</td>
-            <td>{html.escape(cb)}</td>
-            <td>{html.escape(prem)}</td>
+            <td>{html.escape(prod_val)}</td>
+            <td>{html.escape(top_val)}</td>
+            <td>{html.escape(diff_val)}</td>
           </tr>"""
-        for criterio, cb, prem in editorial["table_rows"]
+        for idx, (criterio, prod_val, top_val, diff_val) in enumerate(comp_rows)
     )
+
+    wtb_mid = render_where_to_buy_block(product, utm_url, dark=False, heading_label="Onde comprar")
+    wtb_end = render_where_to_buy_block(product, utm_url, dark=True, heading_label="Onde comprar com segurança")
 
     faqs = [
         (
-            f"O {article['shortName']} atende bem quem busca custo-benefício?",
-            f"Sim, para o público geral que procura um {editorial['noun']} confiável no dia a dia, ele se destaca "
-            f"por combinar boa reputação entre compradores com recursos práticos sem exigir o investimento de modelos topo de linha.",
+            f"O {article['shortName']} vale a pena em relação a um modelo top de linha?",
+            f"Para quem busca uso cotidiano prático em {cat_name}, o valor de referência ({format_brl(float(product['price']))}) "
+            f"traz economia expressiva frente à faixa premium sem abrir mão dos recursos essenciais.",
         ),
         (
-            f"O que conferir antes de comprar na categoria {cat_name}?",
-            "Verifique sempre as especificações exatas do anúncio (capacidade, compatibilidade, voltagem ou versão), "
-            "avalie a reputação do vendedor e compare o valor final considerando o frete e a garantia oferecida.",
+            f"O que confirmar antes de comprar na categoria {cat_name}?",
+            "Confira sempre os itens marcados como 'A confirmar no anúncio' (como voltagem, garantia do fabricante, "
+            "compatibilidade exata ou acessórios inclusos), além de frete e prazo para o seu CEP.",
         ),
         (
-            "Onde acompanhar as condições atualizadas da vitrine CharmePro?",
-            "A vitrine da CharmePro reúne diariamente os itens mais procurados por categoria, facilitando conferir "
-            "a disponibilidade atual diretamente na página oficial.",
+            "Os preços exibidos neste guia podem mudar?",
+            "Sim. Os valores refletem o catálogo CharmePro na data da atualização, mas preço e estoque são "
+            "controlados pelos vendedores no Mercado Livre e podem mudar a qualquer momento.",
         ),
     ]
-    faqs_html = "".join(
+    faqs_html = "\n".join(
         f"""        <div class="faq-item">
           <h3>{html.escape(q)}</h3>
           <p>{html.escape(a)}</p>
@@ -509,13 +804,14 @@ def render_article_html(
     )
 
     related_block = ""
-    if related_articles:
-        cards = "".join(
+    filtered_related = [r for r in related_articles if r.get("slug") != slug][:3]
+    if filtered_related:
+        cards = "\n".join(
             f"""        <a class="related-card" href="{html.escape(rel['slug'])}.html">
           <span>{html.escape(rel['category'])} • {html.escape(format_date_br(rel['publishedAt']))}</span>
           <strong>{html.escape(rel['title'])}</strong>
         </a>"""
-            for rel in related_articles[:3]
+            for rel in filtered_related
         )
         related_block = f"""
     <section class="related-section" aria-label="Outros guias do Blog CharmePro">
@@ -525,7 +821,6 @@ def render_article_html(
       </div>
     </section>"""
 
-    # JSON-LD estruturado (BlogPosting + BreadcrumbList)
     ld_blog_posting = {
         "@context": "https://schema.org",
         "@type": "BlogPosting",
@@ -533,7 +828,7 @@ def render_article_html(
         "description": description,
         "image": [cover_img],
         "datePublished": f"{pub_date}T09:00:00-03:00",
-        "dateModified": f"{pub_date}T09:00:00-03:00",
+        "dateModified": f"{mod_date}T09:00:00-03:00",
         "inLanguage": "pt-BR",
         "articleSection": cat_name,
         "author": {"@type": "Organization", "name": "Equipe Editorial CharmePro", "url": f"{SITE_URL}/"},
@@ -633,6 +928,7 @@ def render_article_html(
           <p class="article-lead">{html.escape(description)}</p>
         </header>
 
+{alt_notice_html}
         <figure class="article-cover">
           <img src="{html.escape(cover_img)}" alt="{html.escape(alt_text)}" loading="eager" decoding="async" />
           <figcaption>{html.escape(product['title'])} — referência da categoria {html.escape(cat_name)}</figcaption>
@@ -651,6 +947,8 @@ def render_article_html(
             prefere unir praticidade, boa aceitação de mercado e retorno consistente no uso diário — sem precisar
             investir em especificações técnicas que acabam ficando subutilizadas.
           </p>
+
+{wtb_mid}
 
           <h2>O que realmente importa na hora de escolher</h2>
           <p>
@@ -677,18 +975,20 @@ def render_article_html(
             </div>
           </div>
 
-          <h2>Comparativo por critérios: custo-benefício vs. modelo premium</h2>
+          <h2>Comparativo com Top de Linha e Preço</h2>
           <p>
-            Entender a diferença entre uma escolha equilibrada de custo-benefício e um modelo premium/top de linha
-            ajuda a investir apenas naquilo que realmente agrega valor à sua rotina:
+            Abaixo, comparamos o <strong>{html.escape(article['shortName'])}</strong> com um modelo de referência
+            da faixa premium (<em>{html.escape(top_label)}</em>), destacando o que muda na prática e a economia estimada.
+            Dados não informados diretamente no catálogo aparecem como <em>"A confirmar no anúncio"</em>:
           </p>
           <div class="table-wrap">
             <table class="compare-table">
               <thead>
                 <tr>
                   <th>Critério</th>
-                  <th>Faixa Custo-Benefício (ex.: este perfil)</th>
-                  <th>Modelo Premium / Top de Linha</th>
+                  <th>{html.escape(col_prod_header)}</th>
+                  <th>Top de linha de referência</th>
+                  <th>O que muda na prática</th>
                 </tr>
               </thead>
               <tbody>
@@ -702,18 +1002,7 @@ def render_article_html(
 {faqs_html}
           </div>
 
-          <aside class="showcase-cta" aria-label="Explorar vitrine CharmePro">
-            <div class="showcase-cta-copy">
-              <h2>Quer comparar condições atualizadas na vitrine?</h2>
-              <p>
-                A vitrine principal da CharmePro reúne as seleções mais procuradas de {html.escape(cat_name)}
-                e outras cinco categorias com filtros por preço e desconto.
-              </p>
-            </div>
-            <a href="{html.escape(utm_url)}" class="btn-showcase-utm">
-              Explorar vitrine CharmePro →
-            </a>
-          </aside>
+{wtb_end}
         </div>
       </article>
 {related_block}
@@ -748,7 +1037,6 @@ def render_article_html(
 
 
 def render_blog_index(articles: list[dict[str, Any]]) -> str:
-    # Mais recentes primeiro
     ordered = sorted(
         articles,
         key=lambda a: (a.get("publishedAt", ""), a.get("createdAt", ""), a.get("slug", "")),
@@ -775,6 +1063,9 @@ def render_blog_index(articles: list[dict[str, Any]]) -> str:
 
     cards_html_list: list[str] = []
     for a in ordered:
+        price_chip = (
+            f" • {format_brl(float(a['price']))}" if isinstance(a.get("price"), (int, float)) and a["price"] > 0 else ""
+        )
         cards_html_list.append(
             f"""        <article class="article-card" data-category="{html.escape(a['categorySlug'])}">
           <a href="{html.escape(a['slug'])}.html" class="article-card-media" aria-label="Ler {html.escape(a['title'])}">
@@ -783,7 +1074,7 @@ def render_blog_index(articles: list[dict[str, Any]]) -> str:
           <div class="article-card-body">
             <div class="article-card-top">
               <span class="cat-badge">{html.escape(a['category'])}</span>
-              <time datetime="{html.escape(a['publishedAt'])}">{html.escape(format_date_br(a['publishedAt']))}</time>
+              <time datetime="{html.escape(a['publishedAt'])}">{html.escape(format_date_br(a['publishedAt']))}{html.escape(price_chip)}</time>
             </div>
             <h3><a href="{html.escape(a['slug'])}.html">{html.escape(a['title'])}</a></h3>
             <p class="article-card-excerpt">{html.escape(a['summary'])}</p>
@@ -820,7 +1111,7 @@ def render_blog_index(articles: list[dict[str, Any]]) -> str:
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Blog CharmePro • Guias de Compra, Comparativos e Análises</title>
-  <meta name="description" content="Guias práticos de compra, critérios técnicos e comparativos custo-benefício vs. premium para escolher melhor em celulares, eletrônicos, informática, eletrodomésticos, automotivo e esportes." />
+  <meta name="description" content="Guias práticos de compra, critérios técnicos e comparativos custo-benefício vs. top de linha para escolher melhor em celulares, eletrônicos, informática, eletrodomésticos, automotivo e esportes." />
   <meta name="robots" content="index, follow" />
   <meta name="theme-color" content="#000000" />
   <link rel="canonical" href="{canonical_url}" />
@@ -864,8 +1155,8 @@ def render_blog_index(articles: list[dict[str, Any]]) -> str:
       <span class="blog-hero-kicker">Guias Editoriais • Atualização Contínua</span>
       <h1><span>Blog CharmePro</span> — Guias de Compra e Comparativos</h1>
       <p>
-        Análises diretas ao ponto, critérios que realmente importam e comparativos entre custo-benefício e
-        modelos topo de linha para ajudar você a escolher melhor.
+        Análises diretas ao ponto, critérios que realmente importam e comparativos com modelos top de linha
+        para ajudar você a escolher melhor.
       </p>
     </div>
   </section>
@@ -966,7 +1257,7 @@ def render_sitemap_xml(articles: list[dict[str, Any]], today_iso: str) -> str:
     ]
 
     for a in ordered:
-        lastmod = a.get("publishedAt") or today_iso
+        lastmod = a.get("updatedAt") or a.get("publishedAt") or today_iso
         urls.append(
             f"""  <url>
     <loc>{SITE_URL}/blog/{html.escape(a['slug'])}.html</loc>
@@ -984,121 +1275,291 @@ def render_sitemap_xml(articles: list[dict[str, Any]], today_iso: str) -> str:
 """
 
 
-def ensure_robots_txt() -> None:
+def ensure_robots_txt(robots_path: Path = ROBOTS_PATH) -> None:
     content = f"""User-agent: *
 Allow: /
 
 Sitemap: {SITE_URL}/sitemap.xml
 """
-    ROBOTS_PATH.write_text(content, encoding="utf-8")
+    robots_path.write_text(content, encoding="utf-8")
 
 
-def generate_batch(count: int) -> list[dict[str, Any]]:
-    BLOG_DIR.mkdir(parents=True, exist_ok=True)
-    products = load_products()
-    db = load_articles_db()
-    existing_articles: list[dict[str, Any]] = db["articles"]
-    existing_slugs = {str(a.get("slug", "")) for a in existing_articles}
+def build_article_record(
+    product: dict[str, Any],
+    slug: str,
+    title_index: int,
+    today_dt: datetime,
+    is_alternative: bool = False,
+    replaced_title: str = "",
+) -> dict[str, Any]:
+    cat_slug = str(product.get("categorySlug", ""))
+    cat_name = str(product.get("category", "Ofertas"))
+    editorial = CATEGORY_EDITORIAL.get(cat_slug, CATEGORY_EDITORIAL["eletronicos-audio-e-video"])
+    short_name = clean_short_name(product["title"], 50)
+
+    tmpl = TITLE_TEMPLATES[title_index % len(TITLE_TEMPLATES)]
+    article_title = tmpl.format(short_name=short_name, cat_noun=editorial["noun"])
+    if len(article_title) > 108:
+        article_title = f"{short_name}: guia de compra e comparativo"
+
+    description = (
+        f"Veja para quem o {short_name} faz sentido, critérios em {cat_name}, prós, pontos de atenção, "
+        f"onde comprar e comparativo com top de linha."
+    )
+    if len(description) > 160:
+        description = description[:157].rstrip(" ,;:-") + "."
+
+    summary = (
+        f"Análise prática de {cat_name}: saiba para quem o {short_name} é indicado, "
+        f"quais critérios avaliar e quanto economiza frente a um modelo top de linha."
+    )
+
+    today_iso = today_dt.strftime("%Y-%m-%d")
+    record: dict[str, Any] = {
+        "slug": slug,
+        "productId": str(product["productId"]),
+        "shortName": short_name,
+        "title": article_title,
+        "description": description,
+        "summary": summary,
+        "category": cat_name,
+        "categorySlug": cat_slug,
+        "price": float(product["price"]),
+        "image": str(product["image"]),
+        "publishedAt": today_iso,
+        "updatedAt": today_iso,
+        "createdAt": today_dt.isoformat(timespec="seconds"),
+        "url": f"{SITE_URL}/blog/{slug}.html",
+        "utmUrl": f"{SITE_URL}/?utm_source=blog&utm_medium=seo&utm_campaign={slug}",
+    }
+    if is_alternative:
+        record["isAlternative"] = True
+        if replaced_title:
+            record["replacedTitle"] = replaced_title
+    return record
+
+
+def run_blog_maintenance(
+    count: int = 3,
+    audit: bool = True,
+    refresh_existing: bool = False,
+    replace_unavailable: bool = True,
+    requested_product_id: str | None = None,
+    products_path: Path = PRODUCTS_PATH,
+    blog_dir: Path = BLOG_DIR,
+    sitemap_path: Path = SITEMAP_PATH,
+    robots_path: Path = ROBOTS_PATH,
+) -> dict[str, Any]:
+    blog_dir.mkdir(parents=True, exist_ok=True)
+    db_path = blog_dir / "artigos.json"
+    index_path = blog_dir / "index.html"
+
+    active_products, products_by_id = load_products(products_path)
+    db = load_articles_db(db_path)
+    existing_articles: list[dict[str, Any]] = list(db["articles"])
 
     today_dt = now_brasilia()
     today_iso = today_dt.strftime("%Y-%m-%d")
 
-    selected = pick_next_products(products, existing_articles, count)
-    if not selected:
-        print("Nenhum produto novo pendente para gerar artigo no /blog/. Histórico mantido intacto.")
-        # Garante que índice e sitemap estejam sempre consistentes
-        BLOG_INDEX_PATH.write_text(render_blog_index(existing_articles), encoding="utf-8")
-        SITEMAP_PATH.write_text(render_sitemap_xml(existing_articles, today_iso), encoding="utf-8")
-        ensure_robots_txt()
-        return []
+    removed_articles: list[dict[str, Any]] = []
+    refreshed_articles: list[str] = []
+    replacement_candidates: list[tuple[dict[str, Any], dict[str, Any]]] = []
+    kept_articles: list[dict[str, Any]] = []
 
-    created: list[dict[str, Any]] = []
-    base_idx = len(existing_articles)
-
-    for offset, product in enumerate(selected):
-        slug = build_unique_slug(product, existing_slugs)
-        target_file = BLOG_DIR / f"{slug}.html"
-        if target_file.exists():
-            # Proteção dupla: nunca sobrescrever arquivo já existente
-            continue
-
-        cat_slug = str(product.get("categorySlug", ""))
-        cat_name = str(product.get("category", "Ofertas"))
-        editorial = CATEGORY_EDITORIAL.get(cat_slug, CATEGORY_EDITORIAL["eletronicos-audio-e-video"])
-        short_name = clean_short_name(product["title"], 56)
-
-        tmpl = TITLE_TEMPLATES[(base_idx + offset) % len(TITLE_TEMPLATES)]
-        article_title = tmpl.format(short_name=short_name, cat_noun=editorial["noun"])
-        if len(article_title) > 108:
-            article_title = f"{short_name}: guia de compra e comparativo"
-
-        description = (
-            f"Veja para quem o {short_name} faz sentido, o que observar na categoria {cat_name}, "
-            f"prós, pontos de atenção e comparativo custo-benefício vs. modelo premium."
-        )
-        if len(description) > 160:
-            description = (
-                f"Guia prático do {short_name}: para quem serve, critérios de escolha em {cat_name}, "
-                f"prós, cuidados e comparativo custo-benefício vs. premium."
-            )[:158].rstrip() + "."
-
-        summary = (
-            f"Análise prática de {cat_name}: saiba para quem o {short_name} é indicado, "
-            f"quais critérios técnicos avaliar e como ele se compara aos modelos topo de linha."
-        )
-
-        article_record = {
-            "slug": slug,
-            "productId": str(product["productId"]),
-            "shortName": short_name,
-            "title": article_title,
-            "description": description,
-            "summary": summary,
-            "category": cat_name,
-            "categorySlug": cat_slug,
-            "image": str(product["image"]),
-            "publishedAt": today_iso,
-            "createdAt": (today_dt + timedelta(seconds=offset)).isoformat(timespec="seconds"),
-            "url": f"{SITE_URL}/blog/{slug}.html",
-            "utmUrl": f"{SITE_URL}/?utm_source=blog&utm_medium=seo&utm_campaign={slug}",
+    # 1. Auditoria de todos os artigos já publicados
+    if audit:
+        used_active_ids = {
+            str(a.get("productId", ""))
+            for a in existing_articles
+            if is_product_active(products_by_id.get(str(a.get("productId", ""))))[0]
         }
 
-        related_pool = list(reversed(created)) + existing_articles
-        html_content = render_article_html(article_record, product, related_pool[:3])
-        target_file.write_text(html_content, encoding="utf-8")
+        for art in existing_articles:
+            pid = str(art.get("productId", ""))
+            slug = str(art.get("slug", ""))
+            prod = products_by_id.get(pid)
+            active, reason = is_product_active(prod)
 
-        existing_slugs.add(slug)
-        created.append(article_record)
-        print(f"[NOVO ARTIGO] /blog/{slug}.html ({cat_name}) — {article_title}")
+            if not active:
+                # Remove HTML antigo fora de linha e retira de artigos.json
+                old_html = blog_dir / f"{slug}.html"
+                if old_html.exists():
+                    old_html.unlink()
+                removed_articles.append({"slug": slug, "productId": pid, "reason": reason})
+                print(f"[REMOVIDO FORA DE LINHA] /blog/{slug}.html ({pid}) — motivo: {reason}")
 
-    # Insere os novos no topo preservando 100% dos anteriores
-    all_articles = list(reversed(created)) + existing_articles
+                if replace_unavailable:
+                    sim = find_similar_product(
+                        category_slug=str(art.get("categorySlug", "")),
+                        reference_title=str(art.get("shortName") or art.get("title") or ""),
+                        reference_price=art.get("price"),
+                        active_products=active_products,
+                        exclude_ids=used_active_ids,
+                    )
+                    if sim is not None:
+                        used_active_ids.add(str(sim["productId"]))
+                        replacement_candidates.append((art, sim))
+            else:
+                # Produto ativo: mantém histórico e atualiza preço/template se solicitado ou se preço mudou
+                assert prod is not None
+                price_changed = art.get("price") != float(prod["price"])
+                art["price"] = float(prod["price"])
+                art["image"] = str(prod["image"])
+                if refresh_existing or price_changed or not (blog_dir / f"{slug}.html").exists():
+                    art["updatedAt"] = today_iso
+                    refreshed_articles.append(slug)
+                kept_articles.append(art)
+    else:
+        kept_articles = existing_articles
+
+    existing_slugs = {str(a.get("slug", "")) for a in kept_articles}
+    newly_created: list[dict[str, Any]] = []
+
+    # 1b. Cria artigos de alternativa equivalente para itens removidos que tiveram similar na mesma categoria
+    for offset, (old_art, sim_prod) in enumerate(replacement_candidates):
+        new_slug = build_unique_slug(sim_prod, existing_slugs, blog_dir)
+        rec = build_article_record(
+            product=sim_prod,
+            slug=new_slug,
+            title_index=len(kept_articles) + len(newly_created) + offset,
+            today_dt=today_dt + timedelta(seconds=offset),
+            is_alternative=True,
+            replaced_title=str(old_art.get("shortName") or old_art.get("title") or ""),
+        )
+        existing_slugs.add(new_slug)
+        newly_created.append(rec)
+        print(
+            f"[ALTERNATIVA EQUIVALENTE] /blog/{new_slug}.html ({sim_prod['productId']}) "
+            f"substituindo {old_art.get('productId')} na categoria {sim_prod['category']}"
+        )
+
+    # 1c. Se um --product-id específico foi solicitado e não está ativo, busca alternativa equivalente na mesma categoria
+    if requested_product_id:
+        req_prod = products_by_id.get(requested_product_id)
+        ok, reason = is_product_active(req_prod)
+        used_ids = {str(a.get("productId", "")) for a in kept_articles + newly_created}
+        if ok and req_prod is not None and requested_product_id not in used_ids:
+            new_slug = build_unique_slug(req_prod, existing_slugs, blog_dir)
+            rec = build_article_record(req_prod, new_slug, len(kept_articles) + len(newly_created), today_dt)
+            existing_slugs.add(new_slug)
+            newly_created.append(rec)
+        elif not ok:
+            fallback_cat = str(req_prod.get("categorySlug", "celulares-e-telefones")) if isinstance(req_prod, dict) else "celulares-e-telefones"
+            fallback_title = str(req_prod.get("title", requested_product_id)) if isinstance(req_prod, dict) else requested_product_id
+            sim = find_similar_product(fallback_cat, fallback_title, None, active_products, used_ids)
+            if sim is not None:
+                new_slug = build_unique_slug(sim, existing_slugs, blog_dir)
+                rec = build_article_record(
+                    sim,
+                    new_slug,
+                    len(kept_articles) + len(newly_created),
+                    today_dt,
+                    is_alternative=True,
+                    replaced_title=fallback_title,
+                )
+                existing_slugs.add(new_slug)
+                newly_created.append(rec)
+                print(
+                    f"[ALTERNATIVA EQUIVALENTE] {requested_product_id} indisponível ({reason}); "
+                    f"gerado /blog/{new_slug}.html com {sim['productId']}"
+                )
+
+    # 2. Geração incremental de N novos artigos (sem nunca sobrescrever páginas válidas existentes)
+    all_so_far = newly_created + kept_articles
+    if count > 0:
+        selected = pick_next_products(active_products, all_so_far, count)
+        for offset, prod in enumerate(selected):
+            new_slug = build_unique_slug(prod, existing_slugs, blog_dir)
+            if (blog_dir / f"{new_slug}.html").exists():
+                continue
+            rec = build_article_record(
+                product=prod,
+                slug=new_slug,
+                title_index=len(all_so_far) + offset,
+                today_dt=today_dt + timedelta(seconds=offset + 10),
+            )
+            existing_slugs.add(new_slug)
+            newly_created.append(rec)
+            print(f"[NOVO ARTIGO] /blog/{new_slug}.html ({prod['category']}) — {rec['title']}")
+
+    all_articles = list(reversed(newly_created)) + kept_articles
+
+    # 3. Renderiza HTML dos novos artigos e dos existentes marcados para refresh
+    to_render_slugs = {a["slug"] for a in newly_created} | set(refreshed_articles)
+    for art in all_articles:
+        if art["slug"] not in to_render_slugs:
+            continue
+        prod = products_by_id.get(str(art["productId"]))
+        if prod is None:
+            continue
+        html_out = render_article_html(art, prod, all_articles)
+        (blog_dir / f"{art['slug']}.html").write_text(html_out, encoding="utf-8")
+        if art["slug"] in refreshed_articles:
+            print(f"[ATUALIZADO] /blog/{art['slug']}.html — preço {format_brl(float(prod['price']))}")
+
+    # 4. Salva blog/artigos.json e regenera blog/index.html, sitemap.xml e robots.txt
     db["site"] = "CharmePro"
     db["updatedAt"] = today_iso
     db["total"] = len(all_articles)
     db["articles"] = all_articles
-    save_articles_db(db)
+    save_articles_db(db, db_path)
 
-    BLOG_INDEX_PATH.write_text(render_blog_index(all_articles), encoding="utf-8")
-    SITEMAP_PATH.write_text(render_sitemap_xml(all_articles, today_iso), encoding="utf-8")
-    ensure_robots_txt()
+    index_path.write_text(render_blog_index(all_articles), encoding="utf-8")
+    sitemap_path.write_text(render_sitemap_xml(all_articles, today_iso), encoding="utf-8")
+    ensure_robots_txt(robots_path)
 
+    summary = {
+        "removed": len(removed_articles),
+        "refreshed": len(refreshed_articles),
+        "created": len(newly_created),
+        "total": len(all_articles),
+    }
     print(
-        f"CONCLUÍDO: {len(created)} novo(s) artigo(s) gerado(s). "
-        f"Total acumulado no blog: {len(all_articles)}."
+        f"RESUMO AUDITORIA/GERAÇÃO: removidos={summary['removed']} | "
+        f"atualizados={summary['refreshed']} | novos={summary['created']} | "
+        f"total_ativos={summary['total']}"
     )
-    return created
+    return summary
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Gera artigos SEO incrementais em /blog/ a partir de produtos.json."
+        description="Gera e audita artigos SEO incrementais em /blog/ a partir de produtos.json."
     )
     parser.add_argument(
         "--count",
         type=int,
         default=3,
-        help="Quantidade de novos artigos a gerar nesta execução (padrão: 3).",
+        help="Quantidade de novos artigos incrementais a gerar (use 0 para apenas auditar/atualizar).",
+    )
+    parser.add_argument(
+        "--audit",
+        action="store_true",
+        default=True,
+        help="Audita artigos existentes contra produtos.json removendo itens fora de linha (ativo por padrão).",
+    )
+    parser.add_argument(
+        "--no-audit",
+        action="store_false",
+        dest="audit",
+        help="Desativa auditoria dos artigos existentes.",
+    )
+    parser.add_argument(
+        "--refresh-existing",
+        action="store_true",
+        help="Regenera o HTML dos artigos ativos existentes com o template e preços mais recentes.",
+    )
+    parser.add_argument(
+        "--no-replace-unavailable",
+        action="store_false",
+        dest="replace_unavailable",
+        default=True,
+        help="Quando um item estiver fora de linha, apenas remove sem gerar alternativa equivalente.",
+    )
+    parser.add_argument(
+        "--product-id",
+        default=None,
+        help="Gera artigo para um productId específico (com fallback automático para alternativa equivalente).",
     )
     return parser.parse_args()
 
@@ -1110,7 +1571,13 @@ def main() -> int:
         except Exception:
             pass
     args = parse_args()
-    generate_batch(max(1, args.count))
+    run_blog_maintenance(
+        count=max(0, args.count),
+        audit=args.audit,
+        refresh_existing=args.refresh_existing,
+        replace_unavailable=args.replace_unavailable,
+        requested_product_id=args.product_id,
+    )
     return 0
 
 

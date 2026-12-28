@@ -33,11 +33,11 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Gerar novos artigos SEO incrementais
+      - name: Auditar catálogo e gerar novos artigos SEO incrementais
         env:
           ARTICLE_COUNT: ${{ github.event.inputs.count || '3' }}
         run: |
-          python3 scripts/gerar_blog_diario.py --count "${ARTICLE_COUNT}"
+          python3 scripts/gerar_blog_diario.py --audit --refresh-existing --count "${ARTICLE_COUNT}"
 
       - name: Verificar alterações geradas
         id: git_check
