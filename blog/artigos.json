@@ -17,7 +17,28 @@
       "url": "https://charmepro.com.br/blog/creatina-monohidratada-1kg-100-pura-dark-lab-guia-de-compra.html",
       "utmUrl": "https://charmepro.com.br/?utm_source=blog&utm_medium=seo&utm_campaign=creatina-monohidratada-1kg-100-pura-dark-lab-guia-de-compra",
       "price": 78.9,
-      "updatedAt": "2026-12-28"
+      "updatedAt": "2026-12-28",
+      "originalPrice": 159.9,
+      "discountPercent": 50,
+      "affiliateUrl": "https://meli.la/1qW1HwN",
+      "inHomeCatalog": true,
+      "product": {
+        "productId": "MLB25929487",
+        "title": "Creatina Monohidratada 1kg 100% Pura - Dark Lab",
+        "category": "Esportes e Fitness",
+        "categorySlug": "esportes-e-fitness",
+        "image": "https://http2.mlstatic.com/D_NQ_NP_603981-MLA115262802698_082026-O.webp",
+        "originalPrice": 159.9,
+        "price": 78.9,
+        "discountPercent": 50,
+        "rating": 4.9,
+        "reviewsNumber": 592813,
+        "freeShipping": true,
+        "rank": 2,
+        "positionInCat": 2,
+        "affiliateUrl": "https://meli.la/1qW1HwN",
+        "status": "active"
+      }
     },
     {
       "slug": "fone-de-ouvido-soundcore-by-anker-p20i-graves-guia-de-compra",
@@ -34,7 +55,28 @@
       "url": "https://charmepro.com.br/blog/fone-de-ouvido-soundcore-by-anker-p20i-graves-guia-de-compra.html",
       "utmUrl": "https://charmepro.com.br/?utm_source=blog&utm_medium=seo&utm_campaign=fone-de-ouvido-soundcore-by-anker-p20i-graves-guia-de-compra",
       "price": 149.0,
-      "updatedAt": "2026-12-28"
+      "updatedAt": "2026-12-28",
+      "originalPrice": 299,
+      "discountPercent": 50,
+      "affiliateUrl": "https://meli.la/2pd8khb",
+      "inHomeCatalog": true,
+      "product": {
+        "productId": "MLB24028629",
+        "title": "Fone De Ouvido Soundcore by Anker P20i Graves Poderosos e Impactantes Bluetooth 5.3 30H de Reprodução Resistência à Água 2 Mics IA para Chamadas Claras Personalização de Som via App Cor Preto",
+        "category": "Eletrônicos, Áudio e Vídeo",
+        "categorySlug": "eletronicos-audio-e-video",
+        "image": "https://http2.mlstatic.com/D_NQ_NP_730568-MLA99983575997_112025-O.webp",
+        "originalPrice": 299,
+        "price": 149.0,
+        "discountPercent": 50,
+        "rating": 4.9,
+        "reviewsNumber": 55736,
+        "freeShipping": true,
+        "rank": 1,
+        "positionInCat": 1,
+        "affiliateUrl": "https://meli.la/2pd8khb",
+        "status": "active"
+      }
     },
     {
       "slug": "smartphone-motorola-moto-g06-256gb-4gb-ram-guia-de-compra",
@@ -51,7 +93,28 @@
       "url": "https://charmepro.com.br/blog/smartphone-motorola-moto-g06-256gb-4gb-ram-guia-de-compra.html",
       "utmUrl": "https://charmepro.com.br/?utm_source=blog&utm_medium=seo&utm_campaign=smartphone-motorola-moto-g06-256gb-4gb-ram-guia-de-compra",
       "price": 969.32,
-      "updatedAt": "2026-12-28"
+      "updatedAt": "2026-12-28",
+      "originalPrice": 2299,
+      "discountPercent": 57,
+      "affiliateUrl": "https://meli.la/2xS2XsH",
+      "inHomeCatalog": true,
+      "product": {
+        "productId": "MLB55762063",
+        "title": "Smartphone Motorola Moto G06 - 256gb 4gb Ram e Camera 50mp Com Ai Bateria De 5200 Mah Tela 6.9 - Bege",
+        "category": "Celulares e Telefones",
+        "categorySlug": "celulares-e-telefones",
+        "image": "https://http2.mlstatic.com/D_NQ_NP_793349-MLA91806774304_092025-O.webp",
+        "originalPrice": 2299,
+        "price": 969.32,
+        "discountPercent": 57,
+        "rating": 4.9,
+        "reviewsNumber": 95430,
+        "freeShipping": true,
+        "rank": 3,
+        "positionInCat": 3,
+        "affiliateUrl": "https://meli.la/2xS2XsH",
+        "status": "active"
+      }
     }
   ],
   "total": 3

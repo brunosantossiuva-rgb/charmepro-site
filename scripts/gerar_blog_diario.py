@@ -296,39 +296,69 @@ def format_date_br(iso_date: str) -> str:
         return iso_date
 
 
-def is_product_active(product: dict[str, Any] | None) -> tuple[bool, str]:
-    """Valida se o produto existe, tem link válido, preço > 0 e status ativo/disponível."""
+def is_listing_marked_unavailable(product: dict[str, Any] | None) -> tuple[bool, str]:
+    """
+    Detecta se um produto está explicitamente marcado como indisponível/fora do ar
+    ou sem link de afiliado válido. (Sair da rotação da home NÃO significa indisponível.)
+    """
     if not isinstance(product, dict):
-        return False, "produto ausente em produtos.json"
+        return True, "dados do produto ausentes"
 
-    pid = str(product.get("productId") or "").strip()
-    if not pid:
-        return False, "sem productId"
-
-    url = str(product.get("affiliateUrl") or product.get("url") or "").strip()
+    url = str(product.get("affiliateUrl") or "").strip()
     if not re.match(r"^https?://[^\s]+$", url):
-        return False, "sem URL válida"
-
-    img = str(product.get("image") or "").strip()
-    if not re.match(r"^https?://[^\s]+$", img):
-        return False, "sem imagem válida"
+        return True, "sem link de afiliado válido"
 
     try:
         price = float(product.get("price") or 0)
     except (TypeError, ValueError):
         price = 0.0
     if price <= 0:
-        return False, "preço inválido ou zerado"
+        return True, "preço inválido ou zerado"
 
-    # Verifica campos opcionais de status / disponibilidade
     for bool_field in ("available", "ativo", "active", "inStock", "emEstoque", "disponivel"):
         if bool_field in product and product[bool_field] is False:
-            return False, f"marcado como indisponível ({bool_field}=false)"
+            return True, f"anúncio marcado como indisponível ({bool_field}=false)"
 
     status_val = str(product.get("status") or "").strip().lower()
     if status_val and status_val in UNAVAILABLE_STATUSES:
-        return False, f"status='{status_val}'"
+        return True, f"status='{status_val}'"
 
+    return False, "ativo"
+
+
+def snapshot_product(product: dict[str, Any]) -> dict[str, Any]:
+    """Salva snapshot enxuto e fixo do produto dentro de blog/artigos.json."""
+    return {
+        "productId": str(product["productId"]),
+        "title": str(product["title"]),
+        "category": str(product["category"]),
+        "categorySlug": str(product["categorySlug"]),
+        "image": str(product["image"]),
+        "originalPrice": product.get("originalPrice"),
+        "price": float(product["price"]),
+        "discountPercent": int(product.get("discountPercent") or 0),
+        "rating": product.get("rating"),
+        "reviewsNumber": int(product.get("reviewsNumber") or 0),
+        "freeShipping": bool(product.get("freeShipping")),
+        "rank": int(product.get("rank") or 1),
+        "positionInCat": int(product.get("positionInCat") or 1),
+        "affiliateUrl": str(product["affiliateUrl"]).strip(),
+        "status": "active",
+    }
+
+
+def is_product_active(product: dict[str, Any] | None) -> tuple[bool, str]:
+    """Valida se o produto do catálogo está completo e ativo para novos artigos ou sincronização."""
+    unavail, reason = is_listing_marked_unavailable(product)
+    if unavail:
+        return False, reason
+    assert product is not None
+    pid = str(product.get("productId") or "").strip()
+    if not pid:
+        return False, "sem productId"
+    img = str(product.get("image") or "").strip()
+    if not re.match(r"^https?://[^\s]+$", img):
+        return False, "sem imagem válida"
     return True, "ok"
 
 
@@ -674,40 +704,57 @@ def build_unique_slug(product: dict[str, Any], existing_slugs: set[str], blog_di
 def render_where_to_buy_block(
     product: dict[str, Any],
     utm_url: str,
+    in_home_catalog: bool = True,
     dark: bool = False,
     heading_label: str = "Onde comprar",
 ) -> str:
     price = float(product["price"])
     orig_price = product.get("originalPrice")
     discount = int(product.get("discountPercent") or 0)
+    free_shipping = bool(product.get("freeShipping"))
     affiliate_url = str(product["affiliateUrl"]).strip()
 
-    old_html = ""
+    meta_parts: list[str] = []
     if isinstance(orig_price, (int, float)) and float(orig_price) > price:
-        old_html = f'<span class="wtb-price-old">De {html.escape(format_brl(float(orig_price)))}</span>'
-    disc_html = f'<span class="wtb-discount-tag">{discount}% OFF</span>' if discount > 0 else ""
+        meta_parts.append(f'<span class="wtb-price-old">De {html.escape(format_brl(float(orig_price)))}</span>')
+    if discount > 0:
+        meta_parts.append(f'<span class="wtb-discount-tag">{discount}% OFF</span>')
+
+    meta_row_html = (
+        f'<div class="wtb-price-meta">{" ".join(meta_parts)}</div>'
+        if meta_parts
+        else ""
+    )
+    shipping_html = '<span class="wtb-shipping-tag">Frete Grátis</span>' if free_shipping else ""
+
+    secondary_link_html = (
+        f'<a href="{html.escape(utm_url)}" class="wtb-secondary-link">Ver também na vitrine CharmePro</a>'
+        if in_home_catalog
+        else ""
+    )
 
     variant_cls = " where-to-buy--dark" if dark else ""
-    cta_label = "Ver oferta na vitrine CharmePro →" if not dark else "Explorar vitrine CharmePro →"
 
     return f"""          <aside class="where-to-buy{variant_cls}" aria-label="{html.escape(heading_label)}">
             <div class="wtb-info">
               <span class="wtb-kicker">{html.escape(heading_label)}</span>
               <h2 class="wtb-title">{html.escape(product['title'])}</h2>
-              <div class="wtb-price-row">
-                {old_html}
-                <span class="wtb-price-now">{html.escape(format_brl(price))}</span>
-                {disc_html}
+              <div class="wtb-price-box">
+                {meta_row_html}
+                <div class="wtb-price-main">
+                  <span class="wtb-price-now">{html.escape(format_brl(price))}</span>
+                  {shipping_html}
+                </div>
               </div>
               <p class="wtb-disclaimer">
-                Preço de referência obtido no catálogo CharmePro. Preço, frete e estoque podem variar a qualquer momento no Mercado Livre.
+                Preço de referência atualizado. Valor, frete e estoque podem variar conforme disponibilidade no Mercado Livre.
               </p>
             </div>
             <div class="wtb-actions">
-              <a href="{html.escape(utm_url)}" class="btn-showcase-utm">{cta_label}</a>
-              <a href="{html.escape(affiliate_url)}" target="_blank" rel="noopener noreferrer sponsored" class="wtb-secondary-link">
-                Conferir anúncio oficial no Mercado Livre ↗
+              <a href="{html.escape(affiliate_url)}" target="_blank" rel="sponsored noopener noreferrer" class="btn-affiliate-primary">
+                Ver preço no Mercado Livre →
               </a>
+              {secondary_link_html}
             </div>
           </aside>"""
 
@@ -775,8 +822,9 @@ def render_article_html(
         for idx, (criterio, prod_val, top_val, diff_val) in enumerate(comp_rows)
     )
 
-    wtb_mid = render_where_to_buy_block(product, utm_url, dark=False, heading_label="Onde comprar")
-    wtb_end = render_where_to_buy_block(product, utm_url, dark=True, heading_label="Onde comprar com segurança")
+    in_home = bool(article.get("inHomeCatalog", True))
+    wtb_mid = render_where_to_buy_block(product, utm_url, in_home_catalog=in_home, dark=False, heading_label="Onde comprar")
+    wtb_end = render_where_to_buy_block(product, utm_url, in_home_catalog=in_home, dark=True, heading_label="Onde comprar com segurança")
 
     faqs = [
         (
@@ -1325,7 +1373,12 @@ def build_article_record(
         "category": cat_name,
         "categorySlug": cat_slug,
         "price": float(product["price"]),
+        "originalPrice": product.get("originalPrice"),
+        "discountPercent": int(product.get("discountPercent") or 0),
+        "affiliateUrl": str(product["affiliateUrl"]).strip(),
         "image": str(product["image"]),
+        "inHomeCatalog": True,
+        "product": snapshot_product(product),
         "publishedAt": today_iso,
         "updatedAt": today_iso,
         "createdAt": today_dt.isoformat(timespec="seconds"),
@@ -1361,79 +1414,135 @@ def run_blog_maintenance(
     today_dt = now_brasilia()
     today_iso = today_dt.strftime("%Y-%m-%d")
 
-    removed_articles: list[dict[str, Any]] = []
+    substituted_articles: list[dict[str, Any]] = []
     refreshed_articles: list[str] = []
-    replacement_candidates: list[tuple[dict[str, Any], dict[str, Any]]] = []
     kept_articles: list[dict[str, Any]] = []
 
-    # 1. Auditoria de todos os artigos já publicados
+    # 1. Manutenção dos artigos fixos do blog (SEPARADO da rotação da página inicial)
+    #    - Se o produto saiu da home (produtos.json), o artigo PERMANECE publicado com seu snapshot fixo.
+    #    - Se o produto está na home e ativo, atualizamos preço, desconto, imagem e affiliateUrl.
+    #    - Só substituímos o produto no mesmo slug se o anúncio estiver realmente indisponível/fora do ar.
     if audit:
-        used_active_ids = {
-            str(a.get("productId", ""))
-            for a in existing_articles
-            if is_product_active(products_by_id.get(str(a.get("productId", ""))))[0]
-        }
+        used_ids = {str(a.get("productId", "")) for a in existing_articles}
 
         for art in existing_articles:
             pid = str(art.get("productId", ""))
             slug = str(art.get("slug", ""))
-            prod = products_by_id.get(pid)
-            active, reason = is_product_active(prod)
+            home_prod = products_by_id.get(pid)
+            stored_prod = art.get("product") if isinstance(art.get("product"), dict) else None
 
-            if not active:
-                # Remove HTML antigo fora de linha e retira de artigos.json
-                old_html = blog_dir / f"{slug}.html"
-                if old_html.exists():
-                    old_html.unlink()
-                removed_articles.append({"slug": slug, "productId": pid, "reason": reason})
-                print(f"[REMOVIDO FORA DE LINHA] /blog/{slug}.html ({pid}) — motivo: {reason}")
+            if home_prod is not None:
+                # Produto ainda consta em produtos.json — verifica se o anúncio foi marcado indisponível/sem link
+                home_unavail, reason = is_listing_marked_unavailable(home_prod)
+                if not home_unavail:
+                    # Sincroniza preço, desconto, imagem e link de afiliado da conta
+                    old_price = art.get("price")
+                    old_disc = art.get("discountPercent")
+                    old_aff = art.get("affiliateUrl")
+                    was_in_home = art.get("inHomeCatalog")
 
-                if replace_unavailable:
+                    art["price"] = float(home_prod["price"])
+                    art["originalPrice"] = home_prod.get("originalPrice")
+                    art["discountPercent"] = int(home_prod.get("discountPercent") or 0)
+                    art["affiliateUrl"] = str(home_prod["affiliateUrl"]).strip()
+                    art["image"] = str(home_prod["image"])
+                    art["inHomeCatalog"] = True
+                    art["product"] = snapshot_product(home_prod)
+
+                    changed = (
+                        old_price != art["price"]
+                        or old_disc != art["discountPercent"]
+                        or old_aff != art["affiliateUrl"]
+                        or was_in_home is not True
+                        or stored_prod is None
+                    )
+                    if refresh_existing or changed or not (blog_dir / f"{slug}.html").exists():
+                        art["updatedAt"] = today_iso
+                        refreshed_articles.append(slug)
+                    kept_articles.append(art)
+                else:
+                    # Anúncio realmente indisponível/fora do ar: substitui pelo melhor equivalente da categoria
+                    # mantendo o mesmo slug SEO intacto!
                     sim = find_similar_product(
                         category_slug=str(art.get("categorySlug", "")),
                         reference_title=str(art.get("shortName") or art.get("title") or ""),
                         reference_price=art.get("price"),
                         active_products=active_products,
-                        exclude_ids=used_active_ids,
+                        exclude_ids=used_ids,
                     )
                     if sim is not None:
-                        used_active_ids.add(str(sim["productId"]))
-                        replacement_candidates.append((art, sim))
+                        old_title = str(art.get("shortName") or art.get("title") or "")
+                        used_ids.add(str(sim["productId"]))
+                        art["productId"] = str(sim["productId"])
+                        art["shortName"] = clean_short_name(sim["title"], 50)
+                        art["price"] = float(sim["price"])
+                        art["originalPrice"] = sim.get("originalPrice")
+                        art["discountPercent"] = int(sim.get("discountPercent") or 0)
+                        art["affiliateUrl"] = str(sim["affiliateUrl"]).strip()
+                        art["image"] = str(sim["image"])
+                        art["inHomeCatalog"] = True
+                        art["isAlternative"] = True
+                        art["replacedTitle"] = old_title
+                        art["product"] = snapshot_product(sim)
+                        art["updatedAt"] = today_iso
+                        refreshed_articles.append(slug)
+                        substituted_articles.append({"slug": slug, "oldId": pid, "newId": sim["productId"], "reason": reason})
+                        print(
+                            f"[SUBSTITUÍDO NO MESMO SLUG] /blog/{slug}.html: {pid} ({reason}) -> "
+                            f"{sim['productId']} ({sim['title'][:50]})"
+                        )
+                    else:
+                        print(f"[AVISO] /blog/{slug}.html ({pid}) indisponível ({reason}) e sem substituto disponível na categoria.")
+                    kept_articles.append(art)
             else:
-                # Produto ativo: mantém histórico e atualiza preço/template se solicitado ou se preço mudou
-                assert prod is not None
-                price_changed = art.get("price") != float(prod["price"])
-                art["price"] = float(prod["price"])
-                art["image"] = str(prod["image"])
-                if refresh_existing or price_changed or not (blog_dir / f"{slug}.html").exists():
-                    art["updatedAt"] = today_iso
-                    refreshed_articles.append(slug)
-                kept_articles.append(art)
+                # Produto saiu da rotação da página inicial (produtos.json), mas o artigo do blog é FIXO!
+                stored_unavail, reason = is_listing_marked_unavailable(stored_prod)
+                if not stored_unavail and stored_prod is not None:
+                    was_in_home = art.get("inHomeCatalog", True)
+                    art["inHomeCatalog"] = False
+                    if refresh_existing or was_in_home is True or not (blog_dir / f"{slug}.html").exists():
+                        art["updatedAt"] = today_iso
+                        refreshed_articles.append(slug)
+                    kept_articles.append(art)
+                    print(f"[MANTIDO FIXO NO BLOG] /blog/{slug}.html ({pid}) — fora da rotação da home, link de afiliado preservado.")
+                else:
+                    # Snapshot ausente ou marcado indisponível: substitui pelo melhor equivalente da mesma categoria
+                    sim = find_similar_product(
+                        category_slug=str(art.get("categorySlug", "")),
+                        reference_title=str(art.get("shortName") or art.get("title") or ""),
+                        reference_price=art.get("price"),
+                        active_products=active_products,
+                        exclude_ids=used_ids,
+                    )
+                    if sim is not None:
+                        old_title = str(art.get("shortName") or art.get("title") or "")
+                        used_ids.add(str(sim["productId"]))
+                        art["productId"] = str(sim["productId"])
+                        art["shortName"] = clean_short_name(sim["title"], 50)
+                        art["price"] = float(sim["price"])
+                        art["originalPrice"] = sim.get("originalPrice")
+                        art["discountPercent"] = int(sim.get("discountPercent") or 0)
+                        art["affiliateUrl"] = str(sim["affiliateUrl"]).strip()
+                        art["image"] = str(sim["image"])
+                        art["inHomeCatalog"] = True
+                        art["isAlternative"] = True
+                        art["replacedTitle"] = old_title
+                        art["product"] = snapshot_product(sim)
+                        art["updatedAt"] = today_iso
+                        refreshed_articles.append(slug)
+                        substituted_articles.append({"slug": slug, "oldId": pid, "newId": sim["productId"], "reason": reason})
+                        print(
+                            f"[SUBSTITUÍDO NO MESMO SLUG] /blog/{slug}.html: {pid} ({reason}) -> "
+                            f"{sim['productId']} ({sim['title'][:50]})"
+                        )
+                    kept_articles.append(art)
     else:
         kept_articles = existing_articles
 
     existing_slugs = {str(a.get("slug", "")) for a in kept_articles}
     newly_created: list[dict[str, Any]] = []
 
-    # 1b. Cria artigos de alternativa equivalente para itens removidos que tiveram similar na mesma categoria
-    for offset, (old_art, sim_prod) in enumerate(replacement_candidates):
-        new_slug = build_unique_slug(sim_prod, existing_slugs, blog_dir)
-        rec = build_article_record(
-            product=sim_prod,
-            slug=new_slug,
-            title_index=len(kept_articles) + len(newly_created) + offset,
-            today_dt=today_dt + timedelta(seconds=offset),
-            is_alternative=True,
-            replaced_title=str(old_art.get("shortName") or old_art.get("title") or ""),
-        )
-        existing_slugs.add(new_slug)
-        newly_created.append(rec)
-        print(
-            f"[ALTERNATIVA EQUIVALENTE] /blog/{new_slug}.html ({sim_prod['productId']}) "
-            f"substituindo {old_art.get('productId')} na categoria {sim_prod['category']}"
-        )
-
-    # 1c. Se um --product-id específico foi solicitado e não está ativo, busca alternativa equivalente na mesma categoria
+    # 1b. Se um --product-id específico foi solicitado e não está ativo, busca alternativa equivalente na mesma categoria
     if requested_product_id:
         req_prod = products_by_id.get(requested_product_id)
         ok, reason = is_product_active(req_prod)
@@ -1464,7 +1573,7 @@ def run_blog_maintenance(
                     f"gerado /blog/{new_slug}.html com {sim['productId']}"
                 )
 
-    # 2. Geração incremental de N novos artigos (sem nunca sobrescrever páginas válidas existentes)
+    # 2. Geração incremental de N novos artigos (escolhendo sempre o melhor produto confiável por categoria)
     all_so_far = newly_created + kept_articles
     if count > 0:
         selected = pick_next_products(active_products, all_so_far, count)
@@ -1484,18 +1593,18 @@ def run_blog_maintenance(
 
     all_articles = list(reversed(newly_created)) + kept_articles
 
-    # 3. Renderiza HTML dos novos artigos e dos existentes marcados para refresh
+    # 3. Renderiza HTML dos novos artigos e dos existentes marcados para refresh (usando snapshot próprio quando fora da home!)
     to_render_slugs = {a["slug"] for a in newly_created} | set(refreshed_articles)
     for art in all_articles:
         if art["slug"] not in to_render_slugs:
             continue
-        prod = products_by_id.get(str(art["productId"]))
+        prod = art.get("product") if isinstance(art.get("product"), dict) else products_by_id.get(str(art["productId"]))
         if prod is None:
             continue
         html_out = render_article_html(art, prod, all_articles)
         (blog_dir / f"{art['slug']}.html").write_text(html_out, encoding="utf-8")
         if art["slug"] in refreshed_articles:
-            print(f"[ATUALIZADO] /blog/{art['slug']}.html — preço {format_brl(float(prod['price']))}")
+            print(f"[ATUALIZADO] /blog/{art['slug']}.html — preço {format_brl(float(prod['price']))} | home={art.get('inHomeCatalog')}")
 
     # 4. Salva blog/artigos.json e regenera blog/index.html, sitemap.xml e robots.txt
     db["site"] = "CharmePro"
@@ -1509,15 +1618,15 @@ def run_blog_maintenance(
     ensure_robots_txt(robots_path)
 
     summary = {
-        "removed": len(removed_articles),
+        "substituted": len(substituted_articles),
         "refreshed": len(refreshed_articles),
         "created": len(newly_created),
         "total": len(all_articles),
     }
     print(
-        f"RESUMO AUDITORIA/GERAÇÃO: removidos={summary['removed']} | "
+        f"RESUMO MANUTENÇÃO/GERAÇÃO: substituidos={summary['substituted']} | "
         f"atualizados={summary['refreshed']} | novos={summary['created']} | "
-        f"total_ativos={summary['total']}"
+        f"total_fixos={summary['total']}"
     )
     return summary
 

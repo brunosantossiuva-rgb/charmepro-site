@@ -630,17 +630,16 @@ a {
 
 /* Bloco Onde Comprar (corpo e rodapé do artigo) */
 .where-to-buy {
-  margin: 24px 0;
-  padding: 20px 22px;
+  margin: 28px 0;
+  padding: 24px 26px;
   background: linear-gradient(135deg, #ffffff 0%, #fffdf5 100%);
-  border: 1.5px solid rgba(245, 197, 24, 0.7);
-  border-radius: 14px;
-  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.06);
-  display: flex;
-  flex-wrap: wrap;
+  border: 1.5px solid rgba(245, 197, 24, 0.72);
+  border-radius: 16px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
+  gap: 20px 28px;
 }
 
 .where-to-buy--dark {
@@ -650,15 +649,18 @@ a {
 }
 
 .wtb-info {
-  flex: 1;
-  min-width: 240px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
 }
 
 .wtb-kicker {
-  display: inline-block;
-  margin-bottom: 6px;
-  padding: 3px 10px;
-  font-size: 0.71rem;
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 4px 11px;
+  font-size: 0.72rem;
   font-weight: 800;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -673,13 +675,13 @@ a {
 }
 
 .wtb-title {
-  margin: 0 0 6px !important;
+  margin: 0 !important;
   padding: 0 !important;
   border: none !important;
   font-family: var(--font-display);
-  font-size: 1.05rem !important;
+  font-size: 1.08rem !important;
   font-weight: 800;
-  line-height: 1.3;
+  line-height: 1.35;
   color: var(--text-dark);
 }
 
@@ -687,24 +689,63 @@ a {
   color: #ffffff !important;
 }
 
-.wtb-price-row {
+.wtb-price-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-block: 4px;
+}
+
+.wtb-price-meta {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: 8px;
-  margin-bottom: 6px;
+  align-items: center;
+  gap: 10px;
 }
 
 .wtb-price-old {
-  font-size: 0.85rem;
-  color: #94a3b8;
+  font-size: 0.86rem;
+  font-weight: 500;
+  color: #64748b;
   text-decoration: line-through;
+}
+
+.where-to-buy--dark .wtb-price-old {
+  color: #94a3b8;
+}
+
+.wtb-discount-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  border-radius: var(--radius-pill);
+  background: #dcfce7;
+  color: #166534;
+  border: 1px solid #86efac;
+}
+
+.where-to-buy--dark .wtb-discount-tag {
+  background: rgba(34, 197, 94, 0.18);
+  color: #86efac;
+  border-color: rgba(134, 239, 172, 0.45);
+}
+
+.wtb-price-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
 }
 
 .wtb-price-now {
   font-family: var(--font-display);
-  font-size: 1.32rem;
+  font-size: 1.72rem;
   font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
   color: #0b0c10;
 }
 
@@ -712,18 +753,26 @@ a {
   color: var(--gold-bright);
 }
 
-.wtb-discount-tag {
-  padding: 2px 8px;
+.wtb-shipping-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
   font-size: 0.74rem;
-  font-weight: 800;
-  border-radius: 6px;
-  background: #dcfce7;
-  color: #166534;
+  font-weight: 700;
+  border-radius: 7px;
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.where-to-buy--dark .wtb-shipping-tag {
+  background: rgba(96, 165, 250, 0.16);
+  color: #bfdbfe;
 }
 
 .wtb-disclaimer {
   margin: 0 !important;
   font-size: 0.78rem !important;
+  line-height: 1.45 !important;
   color: var(--text-muted) !important;
 }
 
@@ -734,21 +783,55 @@ a {
 .wtb-actions {
   display: flex;
   flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  min-width: 245px;
+}
+
+.btn-affiliate-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   gap: 8px;
-  min-width: 220px;
+  padding: 14px 22px;
+  font-size: 0.93rem;
+  font-weight: 800;
+  color: #0b0c10;
+  background: linear-gradient(180deg, #ffd84d 0%, #f5c518 100%);
+  border: 1px solid #eab308;
+  border-radius: 11px;
+  box-shadow: 0 6px 18px rgba(245, 197, 24, 0.3);
+  white-space: nowrap;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, filter 0.16s ease;
+}
+
+.btn-affiliate-primary:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 10px 22px rgba(245, 197, 24, 0.4);
+  filter: brightness(1.03);
 }
 
 .wtb-secondary-link {
+  display: inline-block;
   text-align: center;
-  font-size: 0.8rem;
-  font-weight: 600;
-  color: #475569;
+  font-size: 0.81rem;
+  font-weight: 500;
+  color: #64748b;
   text-decoration: underline;
-  text-underline-offset: 2px;
+  text-underline-offset: 3px;
+  transition: color 0.16s ease;
+}
+
+.wtb-secondary-link:hover {
+  color: #0f172a;
 }
 
 .where-to-buy--dark .wtb-secondary-link {
-  color: #fde68a;
+  color: #cbd5e1;
+}
+
+.where-to-buy--dark .wtb-secondary-link:hover {
+  color: var(--gold-bright);
 }
 
 /* FAQ */
@@ -952,8 +1035,24 @@ a {
     grid-template-columns: 1fr;
   }
 
-  .btn-showcase-utm {
+  .btn-showcase-utm,
+  .btn-affiliate-primary {
     width: 100%;
     justify-content: center;
+  }
+
+  .where-to-buy {
+    grid-template-columns: 1fr;
+    padding: 20px 18px;
+    gap: 16px;
+  }
+
+  .wtb-actions {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .wtb-price-now {
+    font-size: 1.52rem;
   }
 }
