@@ -272,9 +272,33 @@ CTA_LABELS_END = [
     "Checar disponibilidade e menor preço →",
 ]
 
-BLOG_CSS_VERSION = "7"
+BLOG_CSS_VERSION = "8"
 WHATSAPP_CHANNEL_URL = "https://whatsapp.com/channel/0029Vb9vq6RKgsNr20WH4w0s"
 WHATSAPP_BLOG_CTA_URL = f"{WHATSAPP_CHANNEL_URL}?utm_source=blog&utm_medium=cta&utm_campaign=whatsapp_channel"
+
+COMPARATIVE_CATEGORY_SHORTCUTS: list[dict[str, str]] = [
+    {
+        "categorySlug": "informatica",
+        "category": "Informática",
+        "hubSlug": "melhores-ofertas-informatica-e-games",
+        "title": "Informática e Games: DualSense PS5 vs Filamento PLA Voolt3D e PETG Master Print",
+        "campaign": "comparativo_informatica",
+    },
+    {
+        "categorySlug": "eletrodomesticos",
+        "category": "Eletrodomésticos",
+        "hubSlug": "melhores-eletrodomesticos-custo-beneficio",
+        "title": "Eletrodomésticos: Liquidificador Mondial 550W vs Ventilador Arno VA46 e Refil Electrolux",
+        "campaign": "comparativo_eletrodomesticos",
+    },
+    {
+        "categorySlug": "acessorios-para-veiculos",
+        "category": "Acessórios para Veículos",
+        "hubSlug": "melhores-acessorios-para-veiculos",
+        "title": "Automotivo: Aspirador WAP GTW 10 vs Carregador 12V 6A e Scanner OBD2 Bluetooth",
+        "campaign": "comparativo_acessorios_veiculos",
+    },
+]
 
 PRICE_RANGE_SHORTCUTS: list[tuple[str, str]] = [
     ("0-100", "Ofertas até R$ 100"),
@@ -314,8 +338,45 @@ def build_vitrine_price_url(
     return f"{SITE_URL}/?{'&'.join(params)}"
 
 STOPWORDS_TAIL = {
-    "e", "de", "da", "do", "das", "dos", "com", "para", "por", "em", "a", "o", "no", "na", "um", "uma",
+    "e", "de", "da", "do", "das", "dos", "com", "sem", "para", "por", "em", "a", "o", "no", "na", "um", "uma",
+    "cor", "tipo", "modo", "camera", "câmera", "cam", "câm", "impressora", "carro", "pó",
 }
+
+
+def sanitize_title_punctuation(text: str) -> str:
+    """Corrige espaçamento após pontuação, ruído de marketplace e capitalização de siglas técnicas."""
+    s = re.sub(r"[\[\]【】★☆🔥⚡]+", " ", str(text or ""))
+    s = re.sub(r",(?=\S)", ", ", s)
+    s = re.sub(r";(?=\S)", "; ", s)
+    s = re.sub(r"\s+([,;:])", r"\1", s)
+    s = re.sub(r"\s*[|/•]+\s*", " — ", s)
+    s = re.sub(r"\bCelular\s+Smartphone\b", "Smartphone", s, flags=re.IGNORECASE)
+    s = re.sub(r"\bCelular\s+(Samsung|Motorola|Xiaomi|Apple)\b", r"Smartphone \1", s, flags=re.IGNORECASE)
+    tech_fixes = (
+        (r"\bIa\b", "IA"),
+        (r"\bRam\b", "RAM"),
+        (r"\b(\d+)\s*gb\b", r"\1GB"),
+        (r"\b(\d+)\s*mp\b", r"\1MP"),
+        (r"\bNfc\b", "NFC"),
+        (r"\bIp(\d{2})\b", r"IP\1"),
+        (r"\b4k\b", "4K"),
+        (r"\bHd\b", "HD"),
+        (r"\bWifi\b", "Wi-Fi"),
+        (r"\bObd2\b", "OBD2"),
+        (r"\bObdii\b", "OBDII"),
+        (r"\bIos\b", "iOS"),
+        (r"\bPlaystation\b", "PlayStation"),
+        (r"\bDualsense\b", "DualSense"),
+        (r"\bPetg\b", "PETG"),
+        (r"\bGtw\b", "GTW"),
+        (r"\bVa46\b", "VA46"),
+        (r"\bWap\b", "WAP"),
+        (r"\bCâm\b", "Câmera"),
+        (r"\bMah\b", "mAh"),
+    )
+    for pat, rep in tech_fixes:
+        s = re.sub(pat, rep, s)
+    return re.sub(r"\s+", " ", s).strip(" ,;:-—/|+")
 
 
 def now_brasilia() -> datetime:
@@ -341,14 +402,15 @@ def slugify(text: str, max_len: int = 48) -> str:
 
 
 def clean_short_name(title: str, max_len: int = 50) -> str:
-    text = re.sub(r"\s+", " ", str(title or "")).strip()
+    text = sanitize_title_punctuation(title)
     if len(text) > max_len:
-        cut = text[:max_len].rsplit(" ", 1)[0].rstrip(" ,;:-/|+")
-        text = cut if len(cut) >= 22 else text[:max_len].rstrip(" ,;:-/|+")
+        cut = text[:max_len].rsplit(" ", 1)[0].rstrip(" ,;:-—/|+")
+        text = cut if len(cut) >= 22 else text[:max_len].rstrip(" ,;:-—/|+")
+    text = re.sub(r"\s+-\s*$", "", text).strip(" ,;:-—/|+")
     words = text.split(" ")
-    while len(words) > 3 and words[-1].lower().strip(" ,;:-/|+") in STOPWORDS_TAIL:
+    while len(words) > 3 and words[-1].lower().strip(" ,;:-—/|+") in STOPWORDS_TAIL:
         words.pop()
-    return " ".join(words).rstrip(" ,;:-/|+")
+    return " ".join(words).rstrip(" ,;:-—/|+")
 
 
 def format_date_br(iso_date: str) -> str:
@@ -1156,17 +1218,92 @@ def render_top_offer_card(
         </aside>"""
 
 
-def clean_card_display_title(raw_title: str, short_name: str | None = None, max_len: int = 58) -> str:
-    """Limpa ruído cru de marketplace para leitura rápida em cards mobile, preservando nome legível."""
-    base = str(short_name or raw_title or "").strip()
-    base = re.sub(r"[\[\]【】★☆🔥⚡]+", " ", base)
-    base = re.sub(r"\bCelular\s+Smartphone\b", "Smartphone", base, flags=re.IGNORECASE)
-    base = re.sub(r"\s*[|/•]+\s*", " — ", base)
-    base = re.sub(r"\s+", " ", base).strip(" ,;:-—/|+")
-    if len(base) <= max_len:
-        return base
-    cut = base[:max_len].rsplit(" ", 1)[0].rstrip(" ,;:-—/|+")
-    return (cut if len(cut) >= 24 else base[:max_len].rstrip(" ,;:-—/|+") ) + "…"
+CURATED_CARD_EXCERPTS: dict[str, str] = {
+    "MLB54982411": "256GB, 8GB RAM, câmera de 50MP, tela 6.7\", NFC e proteção IP54 com nota 4.9★ (142,1 mil avaliações). Veja quando compensa frente ao A07 e ao Moto G06.",
+    "MLB54961556": "256GB e 8GB RAM com 194,1 mil avaliações (4.9★): um dos intermediários mais validados da vitrine. Confira o que entrega e o que conferir antes de comprar.",
+    "MLB24028629": "Bluetooth 5.3, até 30H de autonomia, 2 mics com IA e app de equalização com 50% OFF (4.9★). Saiba quando escolher o P20i em vez de pagar mais por ANC.",
+    "MLB55762063": "256GB, câmera de 50MP e bateria de 5.200 mAh abaixo de R$ 900 (60% OFF, nota 4.9★). Descubra para quem 4GB RAM resolve bem sem gastar em modelo premium.",
+    "MLB38176139": "Cancelamento de ruído adaptativo (ANC), Bluetooth 5.4, 45H de bateria, IP54 e estojo 2-em-1 com 46% OFF. Veja se o salto frente ao P20i compensa no seu uso.",
+    "MLB52039200": "Intra-auricular leve da Samsung com 54,3 mil avaliações (4.9★) e integração direta no ecossistema Galaxy. Confira prós, ponto de atenção e preço atual.",
+    "MLB25929487": "Embalagem econômica de 1kg com 56% OFF e 554,9 mil avaliações (4.9★): menor custo por dose para quem mantém suplementação diária contínua.",
+    "MLB19603205": "Pote compacto de 250g líder em vendas (398,9 mil avaliações, 4.9★) com 41% OFF — porta de entrada prática para começar sem imobilizar alto valor.",
+    "MLB19698479": "Creatina sem sabor em pote intermediário de 300g com nota 4.8★ (76,4 mil avaliações). Veja quando a embalagem de 300g vale mais que 250g ou 1kg.",
+    "MLB40182325": "Whey concentrado 1kg com 60% OFF e 71,4 mil avaliações (4.9★). Analisamos custo por porção, sabor morango e o que conferir na tabela nutricional.",
+    "MLB24117280": "Headphone dobrável com Bluetooth e cabo P2 3,5mm com 52% OFF (72,9 mil avaliações, 4.9★): alternativa versátil para estudar ou trabalhar sem depender só da bateria.",
+    "MLBU767944712": "Projetor compacto com Android 11, Wi-Fi 5G e Bluetooth com 48% OFF (43 mil avaliações). Saiba em quais ambientes ele brilha e qual o cuidado com luminosidade.",
+    "MLB33997846": "Controle oficial Sony DualSense para PS5 com gatilhos adaptáveis e 24% OFF (40,5 mil avaliações, 4.9★). Confira cuidados de compatibilidade no PC e garantia.",
+    "MLB21278806": "Filamento PETG 1,75mm (1kg) com 41% OFF e 42,8 mil avaliações (4.8★): maior resistência mecânica e térmica para peças funcionais em impressoras 3D.",
+    "MLB23487120": "Filamento PLA High Speed 1,75mm (1kg) Top #1 na categoria (62,6 mil avaliações, 4.9★): acabamento limpo e fluxo estável para impressões rápidas.",
+    "MLB61323368": "Ventilador de mesa Arno 40cm com 6 pás e nota 4.9★ (20% OFF). Veja o que checar sobre voltagem 127V/220V, espaço na bancada e nível de vento.",
+    "MLB27080589": "Kit com 2 refis Acqua Pure para purificadores Electrolux (PE12A/PE12B/PE12G/PC01X) com 119,1 mil avaliações (4.9★) e 21% OFF na reposição.",
+    "MLB15578948": "Liquidificador Mondial 550W campeão em volume (388,3 mil avaliações, 4.8★) com 41% OFF: potência certa para rotina doméstica gastando perto de R$ 100.",
+    "MLBU1458199008": "Leitor OBD2 Bluetooth para Android e iOS com 58% OFF (37,3 mil avaliações) abaixo de R$ 20: ajuda a identificar códigos de falha antes de ir à oficina.",
+    "MLB21672188": "Aspirador pó, água e soprador WAP 1400W com 30% OFF (109,6 mil avaliações, 4.8★): limpa carro, garagem e estofados economizando em lava-rápidos.",
+    "MLB62564330": "Carregador inteligente 12V 6A bivolt com display digital e função reparo (52% OFF, 4.8★): compacto para emergências de bateria em carro e moto.",
+}
+
+
+def build_card_excerpt(article: dict[str, Any]) -> str:
+    """Gera resumo curto e único focado no diferencial real do produto (sem texto-padrão repetitivo)."""
+    pid = str(article.get("productId") or "")
+    if pid in CURATED_CARD_EXCERPTS:
+        return CURATED_CARD_EXCERPTS[pid]
+
+    prod = article.get("product") if isinstance(article.get("product"), dict) else article
+    attrs = extract_micro_attrs(article)
+    rating = prod.get("rating")
+    reviews = int(prod.get("reviewsNumber") or 0)
+    discount = int(article.get("discountPercent") or prod.get("discountPercent") or 0)
+    price = float(article.get("price") or prod.get("price") or 0)
+    subtype = detect_product_subtype(prod)
+
+    rev_str = f"{reviews / 1000:.1f} mil".replace(".", ",") if reviews >= 1000 else (str(reviews) if reviews > 0 else "")
+    proof = f"nota {float(rating):.1f}★" + (f" ({rev_str} avaliações)" if rev_str else "") if rating is not None else "forte procura no catálogo"
+    spec_lead = ", ".join(attrs[:3]) if attrs else article.get("category", "Oferta selecionada")
+    disc_str = f" com {discount}% OFF" if discount >= 10 else (f" na faixa de {format_brl(price)}" if price > 0 else "")
+
+    subtype_angles = {
+        "smartphone": f"{spec_lead}{disc_str} e {proof}. Veja onde entrega bom desempenho no dia a dia e o que conferir antes de escolher.",
+        "fone_bluetooth": f"{spec_lead}{disc_str} ({proof}). Confira autonomia real, encaixe e se compensa frente a opções com ANC.",
+        "creatina": f"{spec_lead}{disc_str} e {proof}: avaliamos rendimento por dose, pureza e quando o formato compensa no mês.",
+        "whey_proteina": f"{spec_lead}{disc_str} ({proof}): veja custo por porção, perfil nutricional e pontos de atenção na compra.",
+        "eletro_cozinha": f"{spec_lead}{disc_str} e {proof}. Confira potência, capacidade e cuidados com voltagem 127V/220V.",
+        "climatizacao": f"{spec_lead}{disc_str} ({proof}): veja desempenho em quartos/salas e o que confirmar sobre voltagem e ruído.",
+        "automotivo_eletrico": f"{spec_lead}{disc_str} e {proof}: prático para manutenção e emergências em casa ou na garagem.",
+        "gift_card_digital": f"Saldo digital oficial ({proof}) para recarregar ou presentear sem cartão — confira região da conta e envio.",
+        "periferico_gamer": f"{spec_lead}{disc_str} ({proof}): confira compatibilidade, resposta em jogos e garantia antes de fechar.",
+        "insumo_impressao": f"{spec_lead}{disc_str} e {proof}: avaliamos consistência dimensional e rendimento por quilo na impressão 3D.",
+    }
+    return subtype_angles.get(
+        subtype,
+        f"{spec_lead}{disc_str} e {proof}. Confira prós reais, ponto de atenção e se o preço atual compensa.",
+    )
+
+
+def clean_card_display_title(raw_title: str, short_name: str | None = None, max_len: int = 58, full_product_title: str | None = None) -> str:
+    """Limpa ruído cru de marketplace, corrige pontuação e evita cortes secos usando o título completo quando disponível."""
+    source = sanitize_title_punctuation(full_product_title or short_name or raw_title or "")
+    if len(source) <= max_len:
+        return source
+
+    cut = source[:max_len]
+    best_sep = max(cut.rfind(" — "), cut.rfind(", "))
+    if best_sep >= 30:
+        cand = cut[:best_sep].strip(" ,;:-—/|+")
+    else:
+        cand = cut.rsplit(" ", 1)[0].strip(" ,;:-—/|+") if " " in cut else cut.strip(" ,;:-—/|+")
+
+    # Evita cortes secos em termos compostos com fronteira de palavra exata
+    rem = source[len(cand):].lstrip(" ,;:-—/|+")
+    for tail_token in ("RAM", "50MP", "Pura", "Sabor", "250g", "3D", "5"):
+        if re.match(rf"^{re.escape(tail_token)}(?:\b|$)", rem) and len(cand) + 1 + len(tail_token) <= max_len + 6:
+            cand = f"{cand} {tail_token}"
+            rem = rem[len(tail_token):].lstrip(" ,;:-—/|+")
+
+    words = cand.split(" ")
+    while len(words) > 3 and words[-1].lower().strip(" ,;:-—/|+") in STOPWORDS_TAIL:
+        words.pop()
+    return " ".join(words).rstrip(" ,;:-—/|+")
 
 
 def extract_micro_attrs(article: dict[str, Any]) -> list[str]:
@@ -3136,7 +3273,9 @@ def render_blog_index(articles: list[dict[str, Any]]) -> str:
                 f'{disc_html}'
                 f'</div>'
             )
-        clean_title = clean_card_display_title(a.get("title", ""), a.get("shortName"), max_len=56)
+        prod_full_title = (a.get("product") or {}).get("title") if isinstance(a.get("product"), dict) else None
+        clean_title = clean_card_display_title(a.get("title", ""), a.get("shortName"), max_len=56, full_product_title=prod_full_title)
+        card_excerpt = build_card_excerpt(a)
         micro_attrs = extract_micro_attrs(a)
         attrs_html = (
             '<div class="article-card-attrs" aria-label="Especificações principais">'
@@ -3158,7 +3297,7 @@ def render_blog_index(articles: list[dict[str, Any]]) -> str:
             <h3 title="{html.escape(a['title'])}"><a href="{html.escape(a['slug'])}.html" aria-label="{html.escape(a['title'])}">{html.escape(clean_title)}</a></h3>
             {offer_strip}
             {attrs_html}
-            <p class="article-card-excerpt">{html.escape(a['summary'])}</p>
+            <p class="article-card-excerpt">{html.escape(card_excerpt)}</p>
             <a href="{html.escape(a['slug'])}.html" class="article-card-link">Ver veredito e oferta →</a>
           </div>
         </article>"""
@@ -3211,8 +3350,9 @@ def render_blog_index(articles: list[dict[str, Any]]) -> str:
     json_ld_crumb = json.dumps(ld_blog_crumb, ensure_ascii=False, indent=2)
     count_label = f"{len(ordered)} artigo publicado" if len(ordered) == 1 else f"{len(ordered)} artigos publicados"
 
-    comparatives_html = "\n".join(
+    comparatives_cards: list[str] = [
         f"""          <div class="category-hub-card">
+            <span class="comp-type-badge">Comparativo X vs Y</span>
             <a class="category-hub-main-link" href="{html.escape(c['slug'])}.html">
               <span>{html.escape(c['title'])}</span>
               <span aria-hidden="true">Comparar →</span>
@@ -3223,7 +3363,24 @@ def render_blog_index(articles: list[dict[str, Any]]) -> str:
             >Hub: {html.escape(c['category'])}</a>
           </div>"""
         for c in COMPARATIVE_GUIDE_SPECS
-    )
+    ]
+    for sc in COMPARATIVE_CATEGORY_SHORTCUTS:
+        comparatives_cards.append(
+            f"""          <div class="category-hub-card">
+            <span class="comp-type-badge comp-type-badge--shortcut">Atalho Comparativo</span>
+            <a class="category-hub-main-link" href="{html.escape(sc['hubSlug'])}.html">
+              <span>{html.escape(sc['title'])}</span>
+              <span aria-hidden="true">Explorar →</span>
+            </a>
+            <a
+              class="category-hub-vitrine-link"
+              href="{SITE_URL}/?categoria={html.escape(sc['categorySlug'])}&amp;utm_source=blog&amp;utm_medium=seo&amp;utm_campaign={html.escape(sc['campaign'])}"
+              data-ga-vitrine-cat="{html.escape(sc['categorySlug'])}"
+              data-ga-placement="blog_index_comp_shortcut"
+            >Comparar ofertas na vitrine</a>
+          </div>"""
+        )
+    comparatives_html = "\n".join(comparatives_cards)
 
     price_shortcuts_html = "\n".join(
         f"""          <a
@@ -3507,13 +3664,7 @@ def build_article_record(
 
     description = build_clean_description(short_name, cat_name, product=product, month_year=month_year)
 
-    price_str = format_brl(float(product["price"]))
-    disc = int(product.get("discountPercent") or 0)
-    disc_note = f" ({disc}% OFF)" if disc >= 10 else ""
-    summary = (
-        f"Veredito atualizado ({month_year}) em {cat_name}: para quem {short_name} vale a pena, "
-        f"principal destaque, ponto de atenção e oferta atual em {price_str}{disc_note}."
-    )
+    summary = build_card_excerpt({"productId": str(product["productId"]), "category": cat_name, "price": float(product["price"]), "discountPercent": int(product.get("discountPercent") or 0), "product": product})
 
     today_iso = today_dt.strftime("%Y-%m-%d")
     record: dict[str, Any] = {

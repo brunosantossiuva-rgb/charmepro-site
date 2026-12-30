@@ -1610,6 +1610,25 @@ a {
   color: var(--text-muted);
 }
 
+.comp-type-badge {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 2px 8px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  border-radius: var(--radius-pill);
+  background: #fef9c3;
+  color: #854d0e;
+}
+
+.comp-type-badge--shortcut {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
 .related-cat-tag {
   display: inline-flex;
   align-items: center;
