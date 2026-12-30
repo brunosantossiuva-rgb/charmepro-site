@@ -3274,7 +3274,8 @@ def render_blog_index(articles: list[dict[str, Any]]) -> str:
                 f'</div>'
             )
         prod_full_title = (a.get("product") or {}).get("title") if isinstance(a.get("product"), dict) else None
-        clean_title = clean_card_display_title(a.get("title", ""), a.get("shortName"), max_len=56, full_product_title=prod_full_title)
+        full_clean_title = sanitize_title_punctuation(a.get("title", ""))
+        clean_title = clean_card_display_title(full_clean_title, a.get("shortName"), max_len=56, full_product_title=prod_full_title)
         card_excerpt = build_card_excerpt(a)
         micro_attrs = extract_micro_attrs(a)
         attrs_html = (
@@ -3286,7 +3287,7 @@ def render_blog_index(articles: list[dict[str, Any]]) -> str:
         )
         cards_html_list.append(
             f"""        <article class="article-card" data-category="{html.escape(a['categorySlug'])}">
-          <a href="{html.escape(a['slug'])}.html" class="article-card-media" title="{html.escape(a['title'])}" aria-label="Ler {html.escape(a['title'])}">
+          <a href="{html.escape(a['slug'])}.html" class="article-card-media" title="{html.escape(full_clean_title)}" aria-label="Ler {html.escape(full_clean_title)}">
             <img src="{html.escape(a['image'])}" alt="" loading="lazy" decoding="async" />
           </a>
           <div class="article-card-body">
@@ -3294,7 +3295,7 @@ def render_blog_index(articles: list[dict[str, Any]]) -> str:
               <span class="cat-badge">{html.escape(a['category'])}</span>
               <time datetime="{html.escape(a['publishedAt'])}">{html.escape(format_date_br(a['publishedAt']))}</time>
             </div>
-            <h3 title="{html.escape(a['title'])}"><a href="{html.escape(a['slug'])}.html" aria-label="{html.escape(a['title'])}">{html.escape(clean_title)}</a></h3>
+            <h3 title="{html.escape(full_clean_title)}"><a href="{html.escape(a['slug'])}.html" aria-label="{html.escape(full_clean_title)}">{html.escape(clean_title)}</a></h3>
             {offer_strip}
             {attrs_html}
             <p class="article-card-excerpt">{html.escape(card_excerpt)}</p>
@@ -3331,7 +3332,7 @@ def render_blog_index(articles: list[dict[str, Any]]) -> str:
             {
                 "@type": "ListItem",
                 "position": idx + 1,
-                "name": a["title"],
+                "name": sanitize_title_punctuation(a["title"]),
                 "url": f"{SITE_URL}/blog/{a['slug']}.html",
             }
             for idx, a in enumerate(ordered)
