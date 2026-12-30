@@ -1403,14 +1403,16 @@ select {
 }
 
 /* ==========================================================================
-   CAPTURA LEVE (CANAL / LISTA DIÁRIA)
+   CAPTURA LEVE (CANAL OFICIAL WHATSAPP)
    ========================================================================== */
 .daily-list-strip {
   margin-top: 38px;
   padding: 22px 26px;
   border-radius: var(--radius-md);
-  background: linear-gradient(135deg, #0b1322 0%, #15233d 65%, #261f0b 100%);
-  border: 1px solid rgba(245, 197, 24, 0.48);
+  background: linear-gradient(135deg, #071915 0%, #0b2c25 58%, #075e54 100%);
+  border: 1.5px solid rgba(37, 211, 102, 0.52);
+  border-left: 4px solid #25d366;
+  box-shadow: 0 10px 28px rgba(7, 94, 84, 0.24);
   color: #f8fafc;
   display: flex;
   align-items: center;
@@ -1427,16 +1429,22 @@ select {
 .daily-list-kicker {
   display: inline-flex;
   align-items: center;
-  padding: 3px 10px;
+  gap: 6px;
+  padding: 4px 11px;
   margin-bottom: 8px;
   font-size: 0.7rem;
   font-weight: 800;
   letter-spacing: 0.04em;
   text-transform: uppercase;
   border-radius: var(--radius-pill);
-  background: rgba(245, 197, 24, 0.16);
-  color: var(--gold-bright);
-  border: 1px solid rgba(245, 197, 24, 0.42);
+  background: rgba(37, 211, 102, 0.16);
+  color: #a7f3d0;
+  border: 1px solid rgba(37, 211, 102, 0.48);
+}
+
+.daily-list-kicker .wa-icon {
+  color: #25d366;
+  flex-shrink: 0;
 }
 
 .daily-list-title {
@@ -1450,55 +1458,64 @@ select {
 .daily-list-text {
   margin: 0;
   font-size: 0.86rem;
-  color: #cbd5e1;
+  color: #d1fae5;
   line-height: 1.55;
   max-width: 580px;
 }
 
 .daily-list-text strong {
-  color: var(--gold-bright);
+  color: #4ade80;
 }
 
 .daily-list-actions {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
-  min-width: 240px;
+  gap: 9px;
+  min-width: 256px;
 }
 
 .btn-daily-primary {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 8px;
   width: 100%;
-  padding: 11px 18px;
-  font-size: 0.86rem;
+  padding: 12px 18px;
+  font-size: 0.87rem;
   font-weight: 800;
-  color: #0b0c10;
-  background: linear-gradient(180deg, #ffd84d 0%, #f5c518 100%);
-  border: 1px solid #eab308;
+  color: #052e16;
+  background: linear-gradient(180deg, #32e274 0%, #25d366 100%);
+  border: 1px solid #128c7e;
   border-radius: 10px;
-  box-shadow: 0 6px 16px rgba(245, 197, 24, 0.28);
+  box-shadow: 0 6px 18px rgba(37, 211, 102, 0.34);
   white-space: nowrap;
-  transition: transform 0.16s ease, filter 0.16s ease;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, filter 0.16s ease;
 }
 
-.btn-daily-primary:hover {
+.btn-daily-primary .wa-icon {
+  color: #052e16;
+  flex-shrink: 0;
+}
+
+.btn-daily-primary:hover,
+.btn-daily-primary:focus-visible {
   transform: translateY(-1px);
+  box-shadow: 0 10px 22px rgba(37, 211, 102, 0.45);
   filter: brightness(1.04);
+  outline: none;
 }
 
 .btn-daily-secondary {
   font-size: 0.78rem;
   font-weight: 500;
-  color: #cbd5e1;
+  color: #d1fae5;
   text-decoration: underline;
   text-underline-offset: 3px;
 }
 
 .btn-daily-secondary:hover {
-  color: var(--gold-bright);
+  color: #ffffff;
 }
 
 /* ==========================================================================

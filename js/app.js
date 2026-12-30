@@ -894,12 +894,17 @@
     }
   }
 
-  // Se houver link configurado do Canal WhatsApp, ativa botão direto com UTM padronizada
+  // Se houver link configurado do Canal WhatsApp, ativa botão direto com UTM padronizada (preservando ícone SVG)
   if (WHATSAPP_CHANNEL_URL && els.dailyListPrimaryCta) {
     els.dailyListPrimaryCta.href = buildUtmUrl(WHATSAPP_CHANNEL_URL, SOCIAL_UTM_PRESETS.home_daily_whatsapp);
     els.dailyListPrimaryCta.target = '_blank';
     els.dailyListPrimaryCta.rel = 'noopener noreferrer';
-    els.dailyListPrimaryCta.textContent = 'Entrar no Canal do WhatsApp →';
+    const labelEl = els.dailyListPrimaryCta.querySelector('.wa-btn-label');
+    if (labelEl) {
+      labelEl.textContent = 'Entrar no Canal do WhatsApp →';
+    } else {
+      els.dailyListPrimaryCta.textContent = 'Entrar no Canal do WhatsApp →';
+    }
     els.dailyListPrimaryCta.dataset.dailyCta = 'whatsapp_channel';
   }
 

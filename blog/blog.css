@@ -1692,8 +1692,10 @@ a {
   margin: 26px 0;
   padding: 18px 22px;
   border-radius: 14px;
-  background: linear-gradient(135deg, #0b1322 0%, #11223a 70%, #0f291e 100%);
-  border: 1px solid rgba(34, 197, 94, 0.38);
+  background: linear-gradient(135deg, #071915 0%, #0b2c25 58%, #075e54 100%);
+  border: 1.5px solid rgba(37, 211, 102, 0.52);
+  border-left: 4px solid #25d366;
+  box-shadow: 0 8px 24px rgba(7, 94, 84, 0.22);
   color: #f8fafc;
   display: flex;
   align-items: center;
@@ -1710,24 +1712,29 @@ a {
 .blog-wa-kicker {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 2px 9px;
-  margin-bottom: 6px;
+  gap: 6px;
+  padding: 3px 10px;
+  margin-bottom: 7px;
   font-size: 0.69rem;
   font-weight: 800;
   letter-spacing: 0.04em;
   text-transform: uppercase;
   border-radius: var(--radius-pill);
-  background: rgba(34, 197, 94, 0.16);
-  color: #86efac;
-  border: 1px solid rgba(134, 239, 172, 0.35);
+  background: rgba(37, 211, 102, 0.16);
+  color: #a7f3d0;
+  border: 1px solid rgba(37, 211, 102, 0.48);
+}
+
+.blog-wa-kicker .wa-icon {
+  color: #25d366;
+  flex-shrink: 0;
 }
 
 .blog-wa-copy p {
   margin: 0 !important;
   font-size: 0.87rem !important;
   line-height: 1.5 !important;
-  color: #cbd5e1 !important;
+  color: #d1fae5 !important;
 }
 
 .blog-wa-copy strong {
@@ -1738,21 +1745,30 @@ a {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 10px 16px;
-  font-size: 0.84rem;
+  gap: 8px;
+  padding: 11px 17px;
+  font-size: 0.85rem;
   font-weight: 800;
   color: #052e16;
-  background: #4ade80;
-  border: 1px solid #22c55e;
+  background: linear-gradient(180deg, #32e274 0%, #25d366 100%);
+  border: 1px solid #128c7e;
   border-radius: 10px;
+  box-shadow: 0 6px 16px rgba(37, 211, 102, 0.32);
   white-space: nowrap;
-  transition: filter 0.16s ease, transform 0.16s ease;
+  transition: filter 0.16s ease, transform 0.16s ease, box-shadow 0.16s ease;
 }
 
-.btn-blog-wa:hover {
+.btn-blog-wa .wa-icon {
+  color: #052e16;
+  flex-shrink: 0;
+}
+
+.btn-blog-wa:hover,
+.btn-blog-wa:focus-visible {
   filter: brightness(1.04);
   transform: translateY(-1px);
+  box-shadow: 0 9px 20px rgba(37, 211, 102, 0.44);
+  outline: none;
 }
 
 /* ==========================================================================
