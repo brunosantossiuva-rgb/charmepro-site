@@ -4,7 +4,7 @@
   const DATA_URL = 'produtos.json';
   const BLOG_ARTICLES_URL = 'blog/artigos.json';
   const SITE_ORIGIN = 'https://charmepro.com.br';
-  const WHATSAPP_CHANNEL_URL = ''; // Cole aqui o link https://whatsapp.com/channel/... quando desejar ativar o botão direto
+  const WHATSAPP_CHANNEL_URL = 'https://whatsapp.com/channel/0029Vb9vq6RKgsNr20WH4w0s';
   const ITEMS_PER_PAGE = 12;
 
   const SOCIAL_UTM_PRESETS = {
@@ -14,8 +14,8 @@
     tiktok: { source: 'tiktok', medium: 'video_curto', campaign: 'achados_diarios' },
     home_blog_card: { source: 'home', medium: 'vitrine_card', campaign: 'guia_produto' },
     home_blog_bridge: { source: 'home', medium: 'ponte_categoria', campaign: 'hub_comparativo' },
-    home_daily_blog: { source: 'home', medium: 'cta_lista_diaria', campaign: 'captura_leve' },
-    home_daily_whatsapp: { source: 'home', medium: 'cta_canal_whatsapp', campaign: 'captura_leve' },
+    home_daily_blog: { source: 'site', medium: 'daily_strip', campaign: 'lista_diaria_blog' },
+    home_daily_whatsapp: { source: 'site', medium: 'daily_strip', campaign: 'whatsapp_channel' },
   };
 
   function buildUtmUrl(baseUrl, { source, medium, campaign, extraParams = {} } = {}) {
