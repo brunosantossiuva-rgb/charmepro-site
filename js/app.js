@@ -477,11 +477,11 @@
     let badgeHtml = '';
     if (item.discountPercent > 0) {
       const isHotDeal = item.discountPercent >= 45 || item.positionInCat <= 2;
-      const suffix = item.freeShipping ? ' • Frete Grátis' : ' • Mais Vendido';
+      const suffix = item.freeShipping ? ' • Frete Grátis' : '';
       const toneClass = isHotDeal ? 'discount-badge--warm' : 'discount-badge--green';
       badgeHtml = `<span class="discount-badge ${toneClass}">${item.discountPercent}% OFF${suffix}</span>`;
     } else {
-      const label = item.freeShipping ? 'Mais Vendido • Frete Grátis' : 'Mais Vendido';
+      const label = item.freeShipping ? 'Frete Grátis' : 'Mais Vendido';
       badgeHtml = `<span class="discount-badge discount-badge--gold">${label}</span>`;
     }
 
@@ -506,7 +506,7 @@
            data-bridge-type="product_guide"
            data-product-id="${escapeHtml(item.productId)}"
            data-category="${escapeHtml(item.categorySlug)}"
-         >Ler guia e comparativo no Blog →</a>`
+         >Ver análise no Blog →</a>`
       : '';
 
     return `
@@ -689,7 +689,7 @@
           );
         }
         els.categoryBlogBridge.innerHTML = `
-          <p class="category-blog-bridge-text"><strong>Quer comparar antes de escolher?</strong> Confira nossa análise editorial de ${escapeHtml(selectedCat.name)}:</p>
+          <p class="category-blog-bridge-text"><strong>Compare antes de fechar:</strong></p>
           <div class="category-blog-bridge-links">${links.join('')}</div>
         `;
         els.categoryBlogBridge.hidden = false;

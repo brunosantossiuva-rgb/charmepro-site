@@ -381,8 +381,8 @@ select {
   position: relative;
   z-index: 2;
   text-align: center;
-  padding-block: 42px 44px;
-  max-width: 760px;
+  padding-block: 38px 40px;
+  max-width: 740px;
 }
 
 .hero-kicker {
@@ -391,12 +391,12 @@ select {
   gap: 8px;
   padding: 5px 14px;
   margin-bottom: 14px;
-  font-size: 0.76rem;
-  font-weight: 600;
+  font-size: 0.75rem;
+  font-weight: 700;
   letter-spacing: 0.03em;
   color: #fef3c7;
   background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(245, 197, 24, 0.35);
+  border: 1px solid rgba(245, 197, 24, 0.38);
   border-radius: var(--radius-pill);
   backdrop-filter: blur(6px);
 }
@@ -410,12 +410,13 @@ select {
 }
 
 .hero-title {
-  margin: 0;
+  margin: 0 auto;
+  max-width: 680px;
   font-family: var(--font-display);
-  font-size: clamp(1.75rem, 3.2vw, 2.55rem);
+  font-size: clamp(1.7rem, 3.3vw, 2.55rem);
   font-weight: 800;
-  line-height: 1.15;
-  letter-spacing: -0.015em;
+  line-height: 1.14;
+  letter-spacing: -0.02em;
   color: #ffffff;
   text-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
 }
@@ -424,31 +425,45 @@ select {
   color: var(--gold-bright);
 }
 
-.hero-title-sep {
-  color: rgba(255, 255, 255, 0.8);
-  margin-inline: 4px;
-}
-
 .hero-subtitle {
-  margin: 12px auto 0;
-  font-size: clamp(1rem, 1.5vw, 1.18rem);
+  margin: 11px auto 0;
+  font-size: clamp(0.98rem, 1.45vw, 1.14rem);
   font-weight: 500;
   color: #e2e8f0;
-  max-width: 620px;
+  max-width: 560px;
 }
 
-.hero-meta {
-  margin: 8px auto 0;
-  font-size: 0.875rem;
-  color: #94a3b8;
+.hero-trust-chips {
+  list-style: none;
+  margin: 14px auto 0;
+  padding: 0;
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 6px;
+  gap: 8px;
+}
+
+.hero-trust-chips li {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 11px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: #e2e8f0;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: var(--radius-pill);
+  white-space: nowrap;
+}
+
+.hero-trust-chips li span {
+  color: var(--gold-bright);
+  font-weight: 800;
 }
 
 .hero-actions {
-  margin-top: 24px;
+  margin-top: 22px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1742,11 +1757,16 @@ select {
   }
 
   .hero-subtitle {
-    font-size: 0.94rem;
+    font-size: 0.92rem;
   }
 
-  .hero-meta {
-    font-size: 0.78rem;
+  .hero-trust-chips {
+    gap: 6px;
+  }
+
+  .hero-trust-chips li {
+    font-size: 0.72rem;
+    padding: 4px 9px;
   }
 
   .hero-actions {

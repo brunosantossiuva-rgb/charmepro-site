@@ -1356,7 +1356,7 @@ def render_whatsapp_channel_box(placement: str = "blog_wa_strip") -> str:
             <div class="blog-wa-copy">
               <span class="blog-wa-kicker">{icon_badge}<span>Canal Oficial no WhatsApp • Sem Spam</span></span>
               <p>
-                <strong>Ainda pesquisando antes de comprar?</strong> Entre em <strong>“CharmePro — Ofertas e Achadinhos”</strong> para acompanhar quedas reais de preço (Pix e FULL) direto no celular.
+                Quedas reais de preço no Pix e FULL direto em <strong>“CharmePro — Ofertas e Achadinhos”</strong>.
               </p>
             </div>
             <a
@@ -2318,7 +2318,7 @@ def render_article_html(
 {top_offer_html}
 
         <p class="editorial-trust-line">
-          <strong>Curadoria independente (Afiliado ML):</strong> análise objetiva com prós, ponto de atenção real e comparativo direto — preço, frete e estoque variam no Mercado Livre.
+          <strong>Curadoria independente (Afiliado ML)</strong> — comparação objetiva; preço e frete variam no Mercado Livre.
         </p>
 
 {verdict_html}
@@ -3153,7 +3153,7 @@ def render_comparative_html(
           <h1 class="article-title">{html.escape(h1)}</h1>
           <p class="article-lead">{html.escape(intro)}</p>
           <p class="editorial-trust-line">
-            <strong>Curadoria independente (Afiliado ML):</strong> modelos reais do catálogo comparados sem inventar ficha técnica — preço e frete variam no Mercado Livre.
+            <strong>Curadoria independente (Afiliado ML)</strong> — modelos reais do catálogo; preço e frete variam no Mercado Livre.
           </p>
         </header>
 
@@ -3312,7 +3312,7 @@ def render_blog_index(articles: list[dict[str, Any]]) -> str:
             {offer_strip}
             {attrs_html}
             <p class="article-card-excerpt">{html.escape(card_excerpt)}</p>
-            <a href="{html.escape(a['slug'])}.html" class="article-card-link">Ver veredito e oferta →</a>
+            <a href="{html.escape(a['slug'])}.html" class="article-card-link">Ler guia →</a>
           </div>
         </article>"""
         )
@@ -3428,8 +3428,8 @@ def render_blog_index(articles: list[dict[str, Any]]) -> str:
 {GA4_HEAD_SNIPPET}
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Blog CharmePro • Guias de Compra e Comparativos ({html.escape(month_year_idx)})</title>
-  <meta name="description" content="Guias atualizados ({html.escape(month_year_idx)}) com veredito rápido, prós, pontos de atenção e comparativos reais em celulares, áudio, informática e casa." />
+  <title>Blog CharmePro • Guias de Compra, Comparativos e Ofertas ({html.escape(month_year_idx)})</title>
+  <meta name="description" content="Guias de compra, comparativos e promoções ({html.escape(month_year_idx)}) no Mercado Livre: celulares, fones, informática, eletrodomésticos, veículos e suplementos." />
   <meta name="robots" content="index, follow" />
   <meta name="theme-color" content="#000000" />
   <link rel="canonical" href="{canonical_url}" />
@@ -3438,8 +3438,8 @@ def render_blog_index(articles: list[dict[str, Any]]) -> str:
   <meta property="og:type" content="website" />
   <meta property="og:locale" content="pt_BR" />
   <meta property="og:site_name" content="CharmePro" />
-  <meta property="og:title" content="Blog CharmePro • Guias de Compra e Comparativos ({html.escape(month_year_idx)})" />
-  <meta property="og:description" content="Vereditos diretos, prós, pontos de atenção e ofertas atualizadas para ajudar você a escolher melhor em {html.escape(month_year_idx)}." />
+  <meta property="og:title" content="Blog CharmePro • Guias de Compra, Comparativos e Ofertas ({html.escape(month_year_idx)})" />
+  <meta property="og:description" content="Veredito em 10 segundos, comparativos diretos e descontos reais no Mercado Livre em {html.escape(month_year_idx)}." />
   <meta property="og:image" content="{OG_COVER_URL}" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
@@ -3486,10 +3486,10 @@ def render_blog_index(articles: list[dict[str, Any]]) -> str:
 
   <section class="blog-hero">
     <div class="container">
-      <span class="blog-hero-kicker">Curadoria Independente (Afiliado ML) • Atualizado em {html.escape(month_year_idx)}</span>
-      <h1><span>Blog CharmePro</span> — Guias de Compra e Comparativos</h1>
+      <span class="blog-hero-kicker">Curadoria Independente • Afiliado ML • {html.escape(month_year_idx)}</span>
+      <h1><span>Guias e Comparativos</span> para Comprar Melhor</h1>
       <p>
-        Veredito rápido em 10 segundos, prós e ponto de atenção real e comparativos diretos — com preços e frete conferidos no Mercado Livre.
+        Veredito em 10 segundos, prós reais e ofertas conferidas no Mercado Livre.
       </p>
     </div>
   </section>
