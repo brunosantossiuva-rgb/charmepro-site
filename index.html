@@ -35,7 +35,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css?v=2" />
+  <link rel="stylesheet" href="css/styles.css?v=3" />
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -96,7 +96,7 @@
         <a href="#categorias" class="nav-link" data-nav="categorias">Categorias</a>
         <a href="#ofertas" class="nav-link" data-nav="ofertas-dia">Ofertas do Dia</a>
         <a href="/blog/" class="nav-link">Blog</a>
-        <span class="affiliate-pill">Afiliado Autorizado Mercado Livre</span>
+        <span class="affiliate-pill">Curadoria Independente • Afiliado ML</span>
       </nav>
 
       <button
@@ -121,7 +121,7 @@
         <a href="#categorias" class="mobile-nav-link" data-nav="categorias">Categorias</a>
         <a href="#ofertas" class="mobile-nav-link" data-nav="ofertas-dia">Ofertas do Dia</a>
         <a href="/blog/" class="mobile-nav-link">Blog &amp; Guias</a>
-        <span class="affiliate-pill affiliate-pill--mobile">Afiliado Autorizado Mercado Livre</span>
+        <span class="affiliate-pill affiliate-pill--mobile">Curadoria Independente • Afiliado ML</span>
       </div>
     </div>
   </header>
@@ -151,7 +151,7 @@
     <div class="container hero-content">
       <span class="hero-kicker">
         <span class="kicker-dot"></span>
-        Curadoria Oficial • Top 60 Mais Vendidos do Mercado Livre
+        Curadoria Independente • Top 60 Mais Vendidos do Mercado Livre
       </span>
       <h1 class="hero-title">
         <span class="hero-title-gold">CHARMEPRO</span>
@@ -159,10 +159,10 @@
         OS MELHORES ACHADINHOS
       </h1>
       <p class="hero-subtitle">
-        Os Melhores Achados e Ofertas do Mercado Livre em Um Só Lugar!
+        Seleção diária dos menores preços reais (Pix, entrega FULL e vendedores bem avaliados) — vitrine independente de afiliado.
       </p>
       <p class="hero-meta">
-        Atualizado Diariamente <span aria-hidden="true">•</span> Links Diretos com Desconto <span aria-hidden="true">•</span> Promoções Exclusivas
+        Atualizado diariamente <span aria-hidden="true">•</span> Critério Pix/FULL e reputação <span aria-hidden="true">•</span> Compra finalizada direto no Mercado Livre
       </p>
 
       <div class="hero-actions">
@@ -253,6 +253,23 @@
         </div>
       </div>
 
+      <!-- Atalhos de faixa de preço -->
+      <div class="price-filter-bar" id="priceFilterBar" role="group" aria-label="Filtrar por faixa de preço">
+        <span class="price-filter-label">Faixa de preço:</span>
+        <div class="price-filter-pills">
+          <button type="button" class="price-pill is-active" data-price-range="all" aria-pressed="true">Todos</button>
+          <button type="button" class="price-pill" data-price-range="0-100" aria-pressed="false">Até R$ 100</button>
+          <button type="button" class="price-pill" data-price-range="100-300" aria-pressed="false">R$ 100 a R$ 300</button>
+          <button type="button" class="price-pill" data-price-range="300-800" aria-pressed="false">R$ 300 a R$ 800</button>
+          <button type="button" class="price-pill" data-price-range="800+" aria-pressed="false">Acima de R$ 800</button>
+        </div>
+      </div>
+
+      <!-- Ponte Home <-> Blog para a categoria ativa -->
+      <div class="category-blog-bridge" id="categoryBlogBridge" hidden>
+        <!-- Renderizado dinamicamente pelo js/app.js quando há hub/comparativo da categoria -->
+      </div>
+
       <!-- Banner de destaque rápido da categoria Celulares e Telefones -->
       <div class="featured-callout" id="featuredCallout">
         <div class="featured-callout-left">
@@ -288,6 +305,31 @@
       <nav class="pagination-bar" id="paginationBar" aria-label="Paginação de ofertas">
         <!-- Renderizado dinamicamente pelo js/app.js -->
       </nav>
+
+      <!-- Captura leve: Canal / Lista diária com UTMs -->
+      <aside class="daily-list-strip" id="dailyListStrip" aria-label="Canal e lista diária de ofertas CharmePro">
+        <div class="daily-list-copy">
+          <span class="daily-list-kicker">Seleção Diária • Sem Spam</span>
+          <h2 class="daily-list-title">Acompanhe as melhores quedas de preço do dia</h2>
+          <p class="daily-list-text">
+            Busque <strong>“CharmePro — Ofertas e Achadinhos”</strong> nos Canais do WhatsApp ou explore nossa lista diária de guias e comparativos atualizados no Blog.
+          </p>
+        </div>
+        <div class="daily-list-actions">
+          <a
+            href="/blog/?utm_source=home&amp;utm_medium=cta_lista_diaria&amp;utm_campaign=captura_leve"
+            class="btn-daily-primary"
+            id="dailyListPrimaryCta"
+            data-daily-cta="blog_lista_diaria"
+          >Ver guias e ofertas no Blog →</a>
+          <a
+            href="https://charmepro.com.br/?utm_source=home&amp;utm_medium=cta_lista_diaria&amp;utm_campaign=maiores_descontos#ofertas"
+            class="btn-daily-secondary"
+            id="dailyListDiscountsCta"
+            data-daily-cta="maiores_descontos"
+          >Filtrar maiores descontos de hoje</a>
+        </div>
+      </aside>
     </div>
   </main>
 
@@ -326,7 +368,7 @@
       </div>
 
       <div class="footer-bottom">
-        <p>CharmePro • Achados e Ofertas Autorizadas Mercado Livre © 2026 • Todos os direitos reservados</p>
+        <p>CharmePro • Curadoria Independente de Ofertas (Programa de Afiliados Mercado Livre) © 2026 • Todos os direitos reservados</p>
       </div>
     </div>
   </footer>
@@ -338,6 +380,6 @@
     </svg>
   </button>
 
-  <script src="js/app.js?v=4" defer></script>
+  <script src="js/app.js?v=5" defer></script>
 </body>
 </html>

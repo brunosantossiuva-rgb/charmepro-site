@@ -2,11 +2,55 @@
   'use strict';
 
   const DATA_URL = 'produtos.json';
+  const BLOG_ARTICLES_URL = 'blog/artigos.json';
+  const WHATSAPP_CHANNEL_URL = ''; // Cole aqui o link https://whatsapp.com/channel/... quando desejar ativar o botão direto
   const ITEMS_PER_PAGE = 12;
 
   let CATEGORIES = [];
   let PRODUCTS = [];
   let CATEGORY_MAP = new Map();
+  let GUIDE_BY_PRODUCT_ID = new Map();
+
+  const PRICE_RANGES = {
+    all: { label: 'Todos os preços', min: 0, max: Infinity },
+    '0-100': { label: 'Até R$ 100', min: 0, max: 100 },
+    '100-300': { label: 'R$ 100 a R$ 300', min: 100.01, max: 300 },
+    '300-800': { label: 'R$ 300 a R$ 800', min: 300.01, max: 800 },
+    '800+': { label: 'Acima de R$ 800', min: 800.01, max: Infinity },
+  };
+
+  const CATEGORY_BLOG_BRIDGE = {
+    'celulares-e-telefones': {
+      hub: '/blog/melhores-celulares-custo-beneficio.html',
+      hubLabel: 'Guia de Celulares',
+      comp: '/blog/comparativo-celulares-custo-beneficio.html',
+      compLabel: 'Comparativo de Celulares',
+    },
+    'eletronicos-audio-e-video': {
+      hub: '/blog/melhores-fones-e-audio.html',
+      hubLabel: 'Guia de Áudio e Fones',
+      comp: '/blog/comparativo-fones-e-audio-bluetooth.html',
+      compLabel: 'Comparativo de Fones Bluetooth',
+    },
+    informatica: {
+      hub: '/blog/melhores-ofertas-informatica-e-games.html',
+      hubLabel: 'Guia de Informática e Games',
+    },
+    'acessorios-para-veiculos': {
+      hub: '/blog/melhores-acessorios-para-veiculos.html',
+      hubLabel: 'Guia Automotivo',
+    },
+    eletrodomesticos: {
+      hub: '/blog/melhores-eletrodomesticos-custo-beneficio.html',
+      hubLabel: 'Guia de Eletrodomésticos',
+    },
+    'esportes-e-fitness': {
+      hub: '/blog/melhores-suplementos-fitness.html',
+      hubLabel: 'Guia de Suplementos e Fitness',
+      comp: '/blog/comparativo-suplementos-creatina-e-fitness.html',
+      compLabel: 'Comparativo de Creatina e Whey',
+    },
+  };
 
   const CATEGORY_ICONS = {
     all: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>`,
@@ -20,17 +64,23 @@
 
   const state = {
     category: 'all',
+    priceRange: 'all',
     sort: 'popular',
     search: '',
     page: 1,
     showAll: false,
   };
 
+  let noResultTimer = null;
+  let lastNoResultKey = '';
+
   // Referências de DOM
   const els = {
     searchInput: document.getElementById('searchInput'),
     searchClearBtn: document.getElementById('searchClearBtn'),
     categoryPills: document.getElementById('categoryPills'),
+    priceFilterBar: document.getElementById('priceFilterBar'),
+    categoryBlogBridge: document.getElementById('categoryBlogBridge'),
     productsGrid: document.getElementById('productsGrid'),
     offersCount: document.getElementById('offersCount'),
     sortSelect: document.getElementById('sortSelect'),
@@ -42,6 +92,9 @@
     emptyStateText: document.getElementById('emptyStateText'),
     resetFiltersBtn: document.getElementById('resetFiltersBtn'),
     paginationBar: document.getElementById('paginationBar'),
+    dailyListStrip: document.getElementById('dailyListStrip'),
+    dailyListPrimaryCta: document.getElementById('dailyListPrimaryCta'),
+    dailyListDiscountsCta: document.getElementById('dailyListDiscountsCta'),
     footerCategories: document.getElementById('footerCategories'),
     heroOffersBtn: document.getElementById('heroOffersBtn'),
     heroFeaturedCatBtn: document.getElementById('heroFeaturedCatBtn'),
@@ -50,6 +103,23 @@
     mobileNavDrawer: document.getElementById('mobileNavDrawer'),
     backToTopBtn: document.getElementById('backToTopBtn'),
   };
+
+  function trackGaEvent(eventName, params) {
+    if (typeof window.gtag !== 'function') return;
+    window.gtag('event', eventName, params);
+  }
+
+  function formatDisplayTitle(rawTitle, maxLen = 74) {
+    let clean = String(rawTitle || '')
+      .replace(/[\[\]【】★☆🔥⚡]/g, ' ')
+      .replace(/\s*[|/•]+\s*/g, ' — ')
+      .replace(/\s*,\s*/g, ', ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (clean.length <= maxLen) return clean;
+    const cut = clean.slice(0, maxLen).replace(/\s+\S*$/, '').replace(/[,;:\-—/|]+$/, '').trim();
+    return `${cut || clean.slice(0, maxLen).trim()}…`;
+  }
 
   // Utilitários
   function normalizeText(str) {
@@ -210,10 +280,17 @@
   function getFilteredProducts() {
     const query = normalizeText(state.search);
     const terms = query ? query.split(/\s+/).filter(Boolean) : [];
+    const range = PRICE_RANGES[state.priceRange] || PRICE_RANGES.all;
 
     let list = PRODUCTS.filter((item) => {
       if (state.category !== 'all' && item.categorySlug !== state.category) {
         return false;
+      }
+      if (state.priceRange !== 'all') {
+        const price = Number(item.price || 0);
+        if (price < range.min || price > range.max) {
+          return false;
+        }
       }
       if (terms.length > 0) {
         const haystack = normalizeText(`${item.title} ${item.category} ${item.productId}`);
@@ -340,6 +417,19 @@
       ? `<span>De</span> <span class="price-original">${formatBRL(item.originalPrice)}</span> <span>por</span> <strong class="price-current">${formatBRL(item.price)}</strong>`
       : `<span>Por</span> <strong class="price-current">${formatBRL(item.price)}</strong>`;
 
+    const displayTitle = formatDisplayTitle(item.title, 74);
+    const matchedGuide = GUIDE_BY_PRODUCT_ID.get(String(item.productId));
+    const guideLinkHtml = matchedGuide
+      ? `<a
+           href="${escapeHtml(matchedGuide.url)}?utm_source=home&amp;utm_medium=vitrine_card&amp;utm_campaign=${escapeHtml(matchedGuide.slug)}"
+           class="card-guide-link"
+           data-guide-link="1"
+           data-bridge-type="product_guide"
+           data-product-id="${escapeHtml(item.productId)}"
+           data-category="${escapeHtml(item.categorySlug)}"
+         >Ler guia e comparativo no Blog →</a>`
+      : '';
+
     return `
       <article class="product-card ${item.featured ? 'is-featured-cat' : ''}" data-product-id="${escapeHtml(item.productId)}">
         <div class="card-top">
@@ -354,6 +444,7 @@
           target="_blank"
           rel="noopener noreferrer sponsored"
           class="card-image-link"
+          data-affiliate-link="1"
           aria-label="Ver oferta de ${escapeHtml(item.title)} no Mercado Livre"
         >
           <img
@@ -370,8 +461,9 @@
             href="${escapeHtml(item.affiliateUrl)}"
             target="_blank"
             rel="noopener noreferrer sponsored"
+            data-affiliate-link="1"
           >
-            ${escapeHtml(item.title)}
+            ${escapeHtml(displayTitle)}
           </a>
         </h3>
 
@@ -384,6 +476,7 @@
           target="_blank"
           rel="noopener noreferrer sponsored"
           class="btn-offer"
+          data-affiliate-link="1"
         >
           VER OFERTA
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -391,6 +484,7 @@
             <polyline points="7 7 17 7 17 17"></polyline>
           </svg>
         </a>
+        ${guideLinkHtml}
       </article>
     `;
   }
@@ -471,9 +565,10 @@
       els.catalogTitle.innerHTML = `<span class="title-emoji" aria-hidden="true">🔥</span> Achados Mais Vendidos da Semana`;
     }
 
-    if (selectedCat || state.search.trim()) {
+    if (selectedCat || state.search.trim() || state.priceRange !== 'all') {
       const parts = [];
       if (selectedCat) parts.push(`Categoria: ${selectedCat.name}`);
+      if (state.priceRange !== 'all') parts.push(`Faixa: ${(PRICE_RANGES[state.priceRange] || PRICE_RANGES.all).label}`);
       if (state.search.trim()) parts.push(`Busca: "${state.search.trim()}"`);
       els.catalogActiveNote.textContent = parts.join(' • ');
       els.catalogActiveNote.hidden = false;
@@ -481,8 +576,60 @@
       els.catalogActiveNote.hidden = true;
     }
 
-    // Mostra o destaque rápido de Celulares quando está vendo todas as categorias sem busca
-    els.featuredCallout.hidden = state.category !== 'all' || state.search.trim().length > 0;
+    // Atualiza estado visual dos atalhos de faixa de preço
+    if (els.priceFilterBar) {
+      els.priceFilterBar.querySelectorAll('[data-price-range]').forEach((btn) => {
+        const active = btn.dataset.priceRange === state.priceRange;
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+    }
+
+    // Ponte Home <-> Blog quando há categoria ativa com hub/comparativo
+    if (els.categoryBlogBridge) {
+      const bridge = selectedCat ? CATEGORY_BLOG_BRIDGE[selectedCat.slug] : null;
+      if (bridge) {
+        const utm = `utm_source=home&utm_medium=ponte_categoria&utm_campaign=${encodeURIComponent(selectedCat.slug)}`;
+        const links = [
+          `<a class="bridge-link" href="${escapeHtml(bridge.hub)}?${utm}" data-bridge-type="category_hub" data-category="${escapeHtml(selectedCat.slug)}">${escapeHtml(bridge.hubLabel)} →</a>`,
+        ];
+        if (bridge.comp) {
+          links.push(
+            `<a class="bridge-link" href="${escapeHtml(bridge.comp)}?${utm}" data-bridge-type="category_comparative" data-category="${escapeHtml(selectedCat.slug)}">${escapeHtml(bridge.compLabel)} →</a>`
+          );
+        }
+        els.categoryBlogBridge.innerHTML = `
+          <p class="category-blog-bridge-text"><strong>Quer comparar antes de escolher?</strong> Confira nossa análise editorial de ${escapeHtml(selectedCat.name)}:</p>
+          <div class="category-blog-bridge-links">${links.join('')}</div>
+        `;
+        els.categoryBlogBridge.hidden = false;
+        els.categoryBlogBridge.style.display = '';
+      } else {
+        els.categoryBlogBridge.hidden = true;
+        els.categoryBlogBridge.style.display = 'none';
+      }
+    }
+
+    // Mostra o destaque rápido de Celulares quando está vendo todas as categorias sem busca/faixa
+    els.featuredCallout.hidden =
+      state.category !== 'all' || state.search.trim().length > 0 || state.priceRange !== 'all';
+  }
+
+  function scheduleNoResultEvent(term) {
+    if (noResultTimer) clearTimeout(noResultTimer);
+    const cleaned = term.trim();
+    if (cleaned.length < 2) return;
+    const key = `${cleaned.toLowerCase()}|${state.category}|${state.priceRange}`;
+    if (key === lastNoResultKey) return;
+    noResultTimer = setTimeout(() => {
+      lastNoResultKey = key;
+      trackGaEvent('search_no_results', {
+        search_term: cleaned.slice(0, 80),
+        category: state.category,
+        price_range: state.priceRange,
+        page_type: 'vitrine',
+      });
+    }, 650);
   }
 
   // Render principal
@@ -501,15 +648,21 @@
     if (totalItems === 0) {
       els.productsGrid.innerHTML = '';
       els.emptyState.hidden = false;
+      els.emptyState.style.display = '';
       els.emptyStateText.textContent = state.search.trim()
         ? `Não encontramos ofertas para "${state.search.trim()}". Tente outro termo ou limpe os filtros.`
-        : 'Nenhuma oferta disponível para o filtro selecionado.';
+        : 'Nenhuma oferta disponível para o filtro de categoria e faixa de preço selecionado.';
       els.resetFiltersBtn.textContent = `Ver todas as ${PRODUCTS.length} ofertas`;
       els.paginationBar.innerHTML = '';
+      if (state.search.trim()) {
+        scheduleNoResultEvent(state.search);
+      }
       return;
     }
 
+    if (noResultTimer) clearTimeout(noResultTimer);
     els.emptyState.hidden = true;
+    els.emptyState.style.display = 'none';
 
     const visibleItems = state.showAll
       ? filtered
@@ -525,6 +678,7 @@
     els.featuredCallout.hidden = true;
     els.offersCount.textContent = '0 Ofertas encontradas';
     els.emptyState.hidden = false;
+    els.emptyState.style.display = '';
     els.emptyStateText.textContent = message;
     els.resetFiltersBtn.textContent = 'Tentar novamente';
     els.resetFiltersBtn.onclick = () => {
@@ -553,10 +707,12 @@
 
   function resetAllFilters() {
     state.category = 'all';
+    state.priceRange = 'all';
     state.sort = 'popular';
     state.search = '';
     state.page = 1;
     state.showAll = false;
+    lastNoResultKey = '';
     els.searchInput.value = '';
     els.searchClearBtn.hidden = true;
     els.sortSelect.value = 'popular';
@@ -565,25 +721,37 @@
     render();
   }
 
-  // Rastreamento limpo e sem duplicação de cliques de afiliado no GA4 (G-5V9TD7VLM9)
+  // Rastreamento limpo e sem duplicação de eventos GA4 (G-5V9TD7VLM9)
   if (!window.__charmeproVitrineGaBound) {
     window.__charmeproVitrineGaBound = true;
     els.productsGrid.addEventListener('click', (event) => {
-      const link = event.target.closest('a[href]');
-      if (!link) return;
-      const card = link.closest('.product-card');
-      if (!card || typeof window.gtag !== 'function') return;
+      const guideLink = event.target.closest('a[data-guide-link="1"]');
+      if (guideLink) {
+        trackGaEvent('home_blog_bridge_click', {
+          bridge_type: guideLink.dataset.bridgeType || 'product_guide',
+          product_id: guideLink.dataset.productId || '',
+          category: guideLink.dataset.category || '',
+          link_url: guideLink.href || '',
+          page_type: 'vitrine',
+        });
+        return;
+      }
+
+      const affLink = event.target.closest('a[data-affiliate-link="1"]');
+      if (!affLink) return;
+      const card = affLink.closest('.product-card');
+      if (!card) return;
       const pid = card.dataset.productId || '';
       const item = PRODUCTS.find((p) => String(p.productId) === pid);
       if (!item) return;
 
-      const placement = link.classList.contains('btn-offer')
+      const placement = affLink.classList.contains('btn-offer')
         ? 'vitrine_cta'
-        : link.classList.contains('card-image-link')
+        : affLink.classList.contains('card-image-link')
         ? 'vitrine_image'
         : 'vitrine_title';
 
-      window.gtag('event', 'affiliate_click', {
+      trackGaEvent('affiliate_click', {
         product_id: item.productId,
         product_name: item.title.slice(0, 100),
         category: item.categorySlug,
@@ -594,6 +762,56 @@
         page_type: 'vitrine',
       });
     });
+
+    if (els.categoryBlogBridge) {
+      els.categoryBlogBridge.addEventListener('click', (event) => {
+        const link = event.target.closest('a[data-bridge-type]');
+        if (!link) return;
+        trackGaEvent('home_blog_bridge_click', {
+          bridge_type: link.dataset.bridgeType || 'category_hub',
+          category: link.dataset.category || '',
+          link_url: link.href || '',
+          page_type: 'vitrine',
+        });
+      });
+    }
+
+    if (els.dailyListStrip) {
+      els.dailyListStrip.addEventListener('click', (event) => {
+        const link = event.target.closest('a[data-daily-cta]');
+        if (!link) return;
+        const ctaType = link.dataset.dailyCta || 'blog_lista_diaria';
+        trackGaEvent('daily_list_cta_click', {
+          placement: 'home_capture_strip',
+          destination: ctaType,
+          link_url: link.href || '',
+          page_type: 'vitrine',
+        });
+        if (ctaType === 'maiores_descontos') {
+          event.preventDefault();
+          state.category = 'all';
+          state.priceRange = 'all';
+          state.sort = 'discount-desc';
+          state.page = 1;
+          state.showAll = false;
+          els.sortSelect.value = 'discount-desc';
+          setActiveNav('ofertas-dia');
+          syncCategoryUrlParam('all');
+          render();
+          scrollToSection('ofertas');
+        }
+      });
+    }
+  }
+
+  // Se houver link configurado do Canal WhatsApp, ativa botão direto com UTM
+  if (WHATSAPP_CHANNEL_URL && els.dailyListPrimaryCta) {
+    const sep = WHATSAPP_CHANNEL_URL.includes('?') ? '&' : '?';
+    els.dailyListPrimaryCta.href = `${WHATSAPP_CHANNEL_URL}${sep}utm_source=home&utm_medium=cta_canal_whatsapp&utm_campaign=captura_leve`;
+    els.dailyListPrimaryCta.target = '_blank';
+    els.dailyListPrimaryCta.rel = 'noopener noreferrer';
+    els.dailyListPrimaryCta.textContent = 'Entrar no Canal do WhatsApp →';
+    els.dailyListPrimaryCta.dataset.dailyCta = 'whatsapp_channel';
   }
 
   // Eventos
@@ -627,8 +845,29 @@
     state.showAll = false;
     setActiveNav('categorias');
     syncCategoryUrlParam(state.category);
+    trackGaEvent('category_filter_click', {
+      category: state.category,
+      source: 'category_bar',
+      page_type: 'vitrine',
+    });
     render();
   });
+
+  if (els.priceFilterBar) {
+    els.priceFilterBar.addEventListener('click', (event) => {
+      const btn = event.target.closest('[data-price-range]');
+      if (!btn) return;
+      state.priceRange = btn.dataset.priceRange || 'all';
+      state.page = 1;
+      state.showAll = false;
+      trackGaEvent('price_filter_click', {
+        price_range: state.priceRange,
+        category: state.category,
+        page_type: 'vitrine',
+      });
+      render();
+    });
+  }
 
   els.paginationBar.addEventListener('click', (event) => {
     const actionBtn = event.target.closest('[data-page-action]');
@@ -656,6 +895,11 @@
     state.showAll = false;
     setActiveNav('categorias');
     syncCategoryUrlParam(state.category);
+    trackGaEvent('category_filter_click', {
+      category: state.category,
+      source: 'featured_callout',
+      page_type: 'vitrine',
+    });
     render();
     scrollToSection('ofertas');
   });
@@ -669,6 +913,11 @@
     els.searchClearBtn.hidden = true;
     setActiveNav('categorias');
     syncCategoryUrlParam(state.category);
+    trackGaEvent('category_filter_click', {
+      category: state.category,
+      source: 'hero_featured_btn',
+      page_type: 'vitrine',
+    });
     render();
     scrollToSection('ofertas');
   });
@@ -742,6 +991,11 @@
     els.searchClearBtn.hidden = true;
     setActiveNav('categorias');
     syncCategoryUrlParam(state.category);
+    trackGaEvent('category_filter_click', {
+      category: state.category,
+      source: 'footer',
+      page_type: 'vitrine',
+    });
     render();
     scrollToSection('ofertas');
   });
@@ -766,11 +1020,37 @@
     window.scrollTo({ top: 0, behavior: 'smooth' });
   });
 
+  // Carregamento auxiliar da ponte Home <-> Blog (não bloqueia a vitrine em caso de falha)
+  async function loadBlogGuidesIndex() {
+    try {
+      const res = await fetch(`${BLOG_ARTICLES_URL}?t=${Date.now()}`, { cache: 'no-store' });
+      if (!res.ok) return;
+      const blogData = await res.json();
+      const list = Array.isArray(blogData?.articles) ? blogData.articles : [];
+      const map = new Map();
+      list.forEach((art) => {
+        if (art && art.productId && art.slug) {
+          map.set(String(art.productId), {
+            slug: String(art.slug),
+            title: String(art.title || ''),
+            url: `/blog/${String(art.slug)}.html`,
+          });
+        }
+      });
+      GUIDE_BY_PRODUCT_ID = map;
+    } catch (_) {
+      // Silencioso: a vitrine segue 100% funcional mesmo sem blog/artigos.json
+    }
+  }
+
   // Carregamento dinâmico a partir de produtos.json
   async function loadCatalog() {
     try {
       els.productsGrid.setAttribute('aria-busy', 'true');
-      const response = await fetch(`${DATA_URL}?t=${Date.now()}`, { cache: 'no-store' });
+      const [response] = await Promise.all([
+        fetch(`${DATA_URL}?t=${Date.now()}`, { cache: 'no-store' }),
+        loadBlogGuidesIndex(),
+      ]);
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}`);
       }

@@ -67,6 +67,10 @@ a {
   text-decoration: none;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 button,
 input,
 select {
@@ -810,6 +814,101 @@ select {
   padding-right: 4px;
 }
 
+/* Atalhos de faixa de preço */
+.price-filter-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-bottom: 16px;
+}
+
+.price-filter-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.price-filter-pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.price-pill {
+  padding: 5px 12px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #334155;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.16s ease;
+}
+
+.price-pill:hover {
+  border-color: var(--gold);
+  background: #fffbeb;
+  color: #0f172a;
+}
+
+.price-pill.is-active {
+  background: #0b0c10;
+  border-color: #0b0c10;
+  color: var(--gold-bright);
+}
+
+/* Ponte Home <-> Blog por categoria */
+.category-blog-bridge {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  padding: 11px 16px;
+  margin-bottom: 18px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-left: 3.5px solid var(--gold);
+  border-radius: 11px;
+  font-size: 0.84rem;
+  color: var(--text-body);
+}
+
+.category-blog-bridge[hidden] {
+  display: none !important;
+}
+
+.category-blog-bridge-text {
+  margin: 0;
+}
+
+.category-blog-bridge-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.bridge-link {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #92400e;
+  text-decoration: underline;
+  text-decoration-color: rgba(245, 197, 24, 0.75);
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+
+.bridge-link:hover {
+  color: #0b0c10;
+  text-decoration-color: var(--gold);
+}
+
 /* Destaque da categoria Celulares e Telefones */
 .featured-callout {
   display: flex;
@@ -1131,6 +1230,28 @@ select {
   transform: translateY(0);
 }
 
+/* Ponte discreta do card para guia no Blog */
+.card-guide-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin-top: 8px;
+  padding: 3px 4px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: #475569;
+  text-decoration: underline;
+  text-decoration-color: rgba(148, 163, 184, 0.65);
+  text-underline-offset: 3px;
+  transition: color 0.16s ease, text-decoration-color 0.16s ease;
+}
+
+.card-guide-link:hover {
+  color: #0b0c10;
+  text-decoration-color: var(--gold);
+}
+
 /* ==========================================================================
    ESTADO VAZIO
    ========================================================================== */
@@ -1144,7 +1265,7 @@ select {
 }
 
 .empty-state[hidden] {
-  display: none;
+  display: none !important;
 }
 
 .empty-state-icon {
@@ -1272,6 +1393,105 @@ select {
   border-style: solid;
   border-color: var(--gold);
   color: #0b0c10;
+}
+
+/* ==========================================================================
+   CAPTURA LEVE (CANAL / LISTA DIÁRIA)
+   ========================================================================== */
+.daily-list-strip {
+  margin-top: 38px;
+  padding: 22px 26px;
+  border-radius: var(--radius-md);
+  background: linear-gradient(135deg, #0b1322 0%, #15233d 65%, #261f0b 100%);
+  border: 1px solid rgba(245, 197, 24, 0.48);
+  color: #f8fafc;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 18px 24px;
+}
+
+.daily-list-copy {
+  flex: 1;
+  min-width: 240px;
+}
+
+.daily-list-kicker {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  margin-bottom: 8px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  border-radius: var(--radius-pill);
+  background: rgba(245, 197, 24, 0.16);
+  color: var(--gold-bright);
+  border: 1px solid rgba(245, 197, 24, 0.42);
+}
+
+.daily-list-title {
+  margin: 0 0 6px;
+  font-family: var(--font-display);
+  font-size: 1.12rem;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.daily-list-text {
+  margin: 0;
+  font-size: 0.86rem;
+  color: #cbd5e1;
+  line-height: 1.55;
+  max-width: 580px;
+}
+
+.daily-list-text strong {
+  color: var(--gold-bright);
+}
+
+.daily-list-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  min-width: 240px;
+}
+
+.btn-daily-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  padding: 11px 18px;
+  font-size: 0.86rem;
+  font-weight: 800;
+  color: #0b0c10;
+  background: linear-gradient(180deg, #ffd84d 0%, #f5c518 100%);
+  border: 1px solid #eab308;
+  border-radius: 10px;
+  box-shadow: 0 6px 16px rgba(245, 197, 24, 0.28);
+  white-space: nowrap;
+  transition: transform 0.16s ease, filter 0.16s ease;
+}
+
+.btn-daily-primary:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.04);
+}
+
+.btn-daily-secondary {
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: #cbd5e1;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.btn-daily-secondary:hover {
+  color: var(--gold-bright);
 }
 
 /* ==========================================================================
@@ -1531,6 +1751,31 @@ select {
 
   .featured-callout-btn {
     width: 100%;
+  }
+
+  .price-filter-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 4px;
+  }
+
+  .price-filter-bar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .price-filter-pills {
+    flex-wrap: nowrap;
+  }
+
+  .daily-list-strip {
+    padding: 18px 16px;
+  }
+
+  .daily-list-actions {
+    width: 100%;
+    min-width: 0;
   }
 
   .products-grid {
