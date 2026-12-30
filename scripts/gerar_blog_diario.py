@@ -246,11 +246,32 @@ CATEGORY_EDITORIAL: dict[str, dict[str, Any]] = {
     },
 }
 
-TITLE_TEMPLATES = [
-    "{short_name}: guia completo de compra e o que avaliar antes de escolher",
-    "{short_name} vale a pena? Pontos fortes, cuidados e comparativo",
-    "Como escolher {cat_noun}: análise prática do {short_name}",
+MONTHS_PT_FULL = [
+    "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
+    "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro",
 ]
+
+TITLE_TEMPLATES = [
+    "{short_name} vale a pena? Guia Atualizado — {month_year}",
+    "{short_name}: melhor custo-benefício em {month_year}? Veja o veredito",
+    "{short_name}: o que ninguém te conta antes de comprar ({month_year})",
+    "{short_name}: pontos fortes e o que ficar de olho — {month_year}",
+    "{short_name}: comparativo direto e análise real ({month_year})",
+]
+
+CTA_LABELS_TOP = [
+    "Ver menor preço no Mercado Livre →",
+    "Conferir oferta atual no Mercado Livre →",
+    "Checar disponibilidade e preço →",
+]
+
+CTA_LABELS_END = [
+    "Conferir oferta atual no Mercado Livre →",
+    "Checar disponibilidade e menor preço →",
+    "Ver menor preço no Mercado Livre →",
+]
+
+BLOG_CSS_VERSION = "6"
 
 STOPWORDS_TAIL = {
     "e", "de", "da", "do", "das", "dos", "com", "para", "por", "em", "a", "o", "no", "na", "um", "uma",
@@ -300,6 +321,24 @@ def format_date_br(iso_date: str) -> str:
         return f"{dt.day:02d} de {months[dt.month - 1]} de {dt.year}"
     except ValueError:
         return iso_date
+
+
+def format_month_year_br(dt_or_iso: datetime | str | None = None) -> str:
+    if isinstance(dt_or_iso, datetime):
+        dt = dt_or_iso
+    elif isinstance(dt_or_iso, str) and len(dt_or_iso) >= 10:
+        try:
+            dt = datetime.strptime(dt_or_iso[:10], "%Y-%m-%d")
+        except ValueError:
+            dt = now_brasilia()
+    else:
+        dt = now_brasilia()
+    return f"{MONTHS_PT_FULL[dt.month - 1]}/{dt.year}"
+
+
+def pick_cta_label(product_id: str, pool: list[str]) -> str:
+    idx = sum(ord(ch) for ch in str(product_id or "")) % len(pool)
+    return pool[idx]
 
 
 def is_valid_affiliate_url(url: Any) -> bool:
@@ -819,17 +858,291 @@ def smart_truncate(text: str, max_len: int = 155) -> str:
     return cut
 
 
-def build_clean_description(short_name: str, cat_name: str) -> str:
-    candidate = (
-        f"Guia de compra: {short_name} em {cat_name}. "
-        f"Veja para quem serve, prós, cuidados, onde comprar e comparativo com top de linha."
+def build_clean_description(
+    short_name: str,
+    cat_name: str,
+    product: dict[str, Any] | None = None,
+    month_year: str | None = None,
+) -> str:
+    """
+    Gera meta description comercial entre 140 e 160 caracteres (sem cortar palavras),
+    com benefício real, mês/ano atualizado e chamada sutil para conferir o preço atual.
+    """
+    my = month_year or format_month_year_br()
+    price_val = float(product["price"]) if isinstance(product, dict) and product.get("price") else 0.0
+    discount = int(product.get("discountPercent") or 0) if isinstance(product, dict) else 0
+    rating = product.get("rating") if isinstance(product, dict) else None
+
+    benefit_parts: list[str] = []
+    if discount >= 10:
+        benefit_parts.append(f"{discount}% OFF")
+    if rating is not None and float(rating) >= 4.5:
+        benefit_parts.append(f"nota {float(rating):.1f}★")
+    if price_val > 0:
+        benefit_parts.append(f"a partir de {format_brl(price_val)}")
+
+    benefit_short = ", ".join(benefit_parts[:2]) if benefit_parts else f"destaque em {cat_name}"
+
+    def make_candidates(name: str) -> list[str]:
+        return [
+            f"{name} vale a pena em {my}? Veja resumo rápido, prós, contra real e comparativo ({benefit_short}). Confira o preço atualizado.",
+            f"Guia atualizado ({my}): {name} compensa? Confira veredito rápido, prós, pontos de atenção e comparativo. Veja o preço atualizado.",
+            f"Análise real de {name} ({my}): para quem vale a pena, prós, cuidados e comparativo direto ({benefit_short}). Confira a oferta atual.",
+            f"{name} ({my}): pontos fortes, o que ficar de olho e veredito direto em {cat_name}. Confira o preço atualizado no Mercado Livre.",
+            f"Guia {my} de {name}: resumo rápido, prós, ponto de atenção e comparativo com top de linha. Confira o preço atualizado agora.",
+            f"{name} vale a pena? Guia {my} com resumo rápido, prós, contra real e comparativo de preço. Confira a oferta atualizada agora.",
+        ]
+
+    for max_name in (46, 40, 34, 28, 22):
+        trimmed_name = clean_short_name(short_name, max_name)
+        for cand in make_candidates(trimmed_name):
+            cand = re.sub(r"\s+", " ", cand).strip()
+            if 140 <= len(cand) <= 160:
+                return cand
+
+    # Fallback determinístico garantido em [140, 160] sem cortar palavras
+    base_name = clean_short_name(short_name, 34)
+    cand = f"{base_name} vale a pena em {my}? Veja veredito rápido, prós, ponto de atenção e comparativo. Confira o preço atualizado."
+    if len(cand) < 140:
+        extras = [
+            f" Guia completo em {cat_name}.",
+            " Veja a oferta atual no Mercado Livre.",
+            " Compare antes de decidir.",
+        ]
+        for ex in extras:
+            if len(cand) + len(ex) <= 160:
+                cand = cand + ex
+            if 140 <= len(cand) <= 160:
+                return cand
+    if len(cand) > 160:
+        cand = smart_truncate(cand, 158)
+    return cand
+
+
+def build_verdict_summary(article: dict[str, Any], product: dict[str, Any]) -> dict[str, str]:
+    """
+    Constrói os 4 pontos escaneáveis do bloco 'Resumo Rápido / Veredito' (TL;DR)
+    usando somente dados reais do catálogo.
+    """
+    short_name = article["shortName"]
+    cat_name = article["category"]
+    facts = extract_verified_facts(product)
+    subtype = detect_product_subtype(product)
+    price = float(product["price"])
+    orig_price = product.get("originalPrice")
+    discount = int(product.get("discountPercent") or 0)
+    free_shipping = bool(product.get("freeShipping"))
+    rating_val = product.get("rating")
+    reviews_num = int(product.get("reviewsNumber") or 0)
+    top_label, top_price = get_top_line_reference(product)
+    savings = max(0.0, top_price - price)
+
+    audience_map = {
+        "smartphone": f"Quem busca um smartphone confiável para rotina diária (mensageiros, bancos, redes e fotos) economizando frente a modelos premium.",
+        "carregador_cabo": f"Quem precisa repor ou melhorar a velocidade de recarga diária com um acessório bem avaliado e seguro.",
+        "acessorio_mobile": f"Quem quer mais praticidade e proteção no uso diário do celular sem pagar preço de acessório de grife.",
+        "fone_bluetooth": f"Quem quer um fone sem fio prático para trabalho, estudos, chamadas e treinos com ótimo retorno pelo valor investido.",
+        "caixa_som": f"Quem busca som prático e portátil para casa, reuniões com amigos ou lazer sem gastar em equipamentos profissionais.",
+        "video_streaming": f"Quem quer melhorar a experiência de filmes, séries ou conectividade em casa com instalação simples.",
+        "creatina": f"Quem treina com regularidade e quer manter a suplementação diária com melhor rendimento e menor custo por dose.",
+        "whey_proteina": f"Quem busca praticidade para bater a meta diária de proteínas sem estourar o orçamento mensal.",
+        "suplemento_geral": f"Praticantes de atividade física que procuram um suplemento bem aceito para complementar dieta e rotina de treinos.",
+        "equipamento_fitness": f"Quem quer equipar treinos em casa ou na academia com bom equilíbrio entre durabilidade e preço.",
+        "eletro_cozinha": f"Quem quer ganhar tempo no preparo diário das refeições com um aparelho prático e fácil de limpar.",
+        "climatizacao": f"Quem precisa aliviar o calor em quartos ou salas com boa ventilação e baixo investimento.",
+        "limpeza_casa": f"Quem busca agilizar a limpeza semanal da casa com menos esforço e bom custo-benefício.",
+        "automotivo_eletrico": f"Motoristas e motociclistas que querem prevenir imprevistos na estrada e fazer manutenção rápida em casa.",
+        "encaixe_tamanho_veiculo": f"Quem precisa de proteção ou reposição prática para carro ou moto com bom acabamento pelo preço.",
+        "insumo_impressao": f"Quem imprime ou produz projetos com frequência e quer consistência técnica com bom rendimento por unidade.",
+        "gift_card_digital": f"Quem quer recarregar saldo na loja oficial do console com praticidade, presentear alguém ou aproveitar descontos sem cadastrar cartão.",
+        "periferico_gamer": f"Quem joga ou trabalha no PC/console e busca boa resposta, compatibilidade e durabilidade sem pagar preço extremo.",
+        "rede_armazenamento": f"Quem quer estabilidade de conexão ou armazenamento confiável para home office, estudos e lazer.",
+    }
+    who_for = audience_map.get(
+        subtype,
+        f"Quem procura um item bem avaliado em {cat_name} para uso cotidiano, priorizando equilíbrio entre entrega prática e valor investido.",
     )
-    if len(candidate) <= 156:
-        return candidate
-    compact = (
-        f"Guia de compra de {short_name}: prós, cuidados, onde comprar e comparativo em {cat_name}."
+
+    # Principal destaque (pró real)
+    pro_parts: list[str] = []
+    if rating_val is not None and reviews_num >= 100:
+        rev_fmt = f"{reviews_num / 1000:.1f} mil".replace(".", ",") if reviews_num >= 1000 else str(reviews_num)
+        pro_parts.append(f"nota {float(rating_val):.1f}★ com {rev_fmt} avaliações")
+    elif rating_val is not None:
+        pro_parts.append(f"avaliação média de {float(rating_val):.1f}★")
+    if discount >= 15:
+        pro_parts.append(f"{discount}% de desconto real no catálogo")
+    spec_highlights = [
+        v for k, v in (
+            ("armazenamento", facts["storage"]),
+            ("bateria", facts["battery"]),
+            ("potência", facts["power"]),
+            ("capacidade", facts["capacity"]),
+            ("conectividade", facts["connectivity"]),
+        )
+        if v != "A confirmar no anúncio"
+    ]
+    if spec_highlights:
+        pro_parts.append(f"especificações em destaque ({', '.join(spec_highlights[:2])})")
+    if free_shipping:
+        pro_parts.append("opção de frete grátis indicada")
+
+    if pro_parts:
+        main_pro = f"Combina {', '.join(pro_parts[:3])}, posicionando {short_name} entre os destaques de {cat_name}."
+    else:
+        main_pro = f"Forte aceitação entre os mais vendidos de {cat_name}, entregando o essencial para o uso diário sem complicação."
+
+    # Ponto de atenção (contra real e honesto)
+    con_map = {
+        "smartphone": "Não substitui um topo de linha em zoom óptico ou jogos pesados; confirme memória, 4G/5G e carregador na caixa no anúncio.",
+        "carregador_cabo": "Confira o padrão exato do conector (USB-C/Lightning) e se o cabo acompanha a fonte antes de fechar o pedido.",
+        "fone_bluetooth": "Em ambientes muito barulhentos o isolamento varia conforme o modelo; confira proteção IP e ponteiras inclusas no anúncio.",
+        "caixa_som": "A duração real da bateria diminui em volume máximo; valide o nível de proteção contra água (IP) para uso externo.",
+        "creatina": "Resultados dependem de uso diário contínuo; sempre verifique o lacre original, a validade e a loja oficial no anúncio.",
+        "whey_proteina": "Confira teor de lactose, sabor selecionado e tabela nutricional completa antes de comprar se tiver restrições alimentares.",
+        "eletro_cozinha": f"Atenção obrigatória à voltagem ({facts['voltage']}): selecione 127V ou 220V correta para sua tomada antes de concluir.",
+        "climatizacao": f"Verifique a voltagem correta ({facts['voltage']}) e o nível de ruído/espaço disponível no cômodo antes da compra.",
+        "limpeza_casa": f"Confira a voltagem ({facts['voltage']}) e se o reservatório ou autonomia atendem o tamanho da sua residência.",
+        "automotivo_eletrico": f"Equipamento voltado para emergências e manutenção particular (não uso contínuo de oficina); confirme alimentação ({facts['voltage']}).",
+        "encaixe_tamanho_veiculo": "Confirme tabela de tamanhos ou compatibilidade exata com o ano/modelo do seu veículo na descrição do vendedor.",
+        "insumo_impressao": "Verifique compatibilidade exata (modelo da impressora, bitola/material ou rendimento) antes de finalizar para evitar trocas.",
+        "gift_card_digital": "Confirme a região da conta (Brasil), o prazo de envio digital do código e se o vendedor é loja oficial antes de concluir.",
+        "periferico_gamer": "Confirme compatibilidade exata com seu console ou sistema operacional e verifique garantia nacional no anúncio.",
+    }
+    main_con = con_map.get(
+        subtype,
+        "Itens não listados no resumo (como voltagem, garantia do fabricante ou acessórios extras) devem ser confirmados na página da oferta.",
     )
-    return smart_truncate(compact, 156)
+
+    # Faixa de preço / oferta atual puxada de produtos.json
+    price_line = format_brl(price)
+    if discount > 0 and isinstance(orig_price, (int, float)) and float(orig_price) > price:
+        price_line += f" ({discount}% OFF sobre {format_brl(float(orig_price))})"
+    if free_shipping:
+        price_line += " • Frete Grátis"
+    if subtype == "gift_card_digital":
+        price_line += " — valor de referência sincronizado com o catálogo (confira eventuais descontos ou cashback ativos no Mercado Livre)."
+    elif savings >= 25:
+        price_line += f" — economia estimada de ~{format_brl(savings)} frente a um {top_label.lower()}."
+    else:
+        price_line += " — valor de referência sincronizado com o catálogo (sujeito a variação no Mercado Livre)."
+
+    return {
+        "whoFor": who_for,
+        "mainPro": main_pro,
+        "mainCon": main_con,
+        "priceSummary": price_line,
+    }
+
+
+def render_top_offer_card(
+    article: dict[str, Any],
+    product: dict[str, Any],
+    vitrine_category_url: str,
+) -> str:
+    """Mini-card de oferta acima da dobra (compacto no mobile, sincronizado com produtos.json)."""
+    price = float(product["price"])
+    orig_price = product.get("originalPrice")
+    discount = int(product.get("discountPercent") or 0)
+    free_shipping = bool(product.get("freeShipping"))
+    affiliate_url = str(product["affiliateUrl"]).strip()
+    pid = str(product.get("productId") or "")
+    cat_slug = str(product.get("categorySlug") or "")
+    cat_name = str(article.get("category") or product.get("category") or "Ofertas")
+    short_name = str(article.get("shortName") or clean_short_name(product["title"], 50))
+    cover_img = str(article.get("image") or product["image"])
+    alt_text = f"{short_name} — oferta atualizada na categoria {cat_name}"
+    cta_label = pick_cta_label(pid, CTA_LABELS_TOP)
+
+    badges: list[str] = ['<span class="top-offer-kicker">Oferta sincronizada</span>']
+    if discount > 0:
+        badges.append(f'<span class="wtb-discount-tag">{discount}% OFF</span>')
+    if free_shipping:
+        badges.append('<span class="wtb-shipping-tag">✓ Frete Grátis</span>')
+
+    old_price_html = (
+        f'<span class="wtb-price-old">De {html.escape(format_brl(float(orig_price)))}</span>'
+        if isinstance(orig_price, (int, float)) and float(orig_price) > price
+        else ""
+    )
+
+    return f"""        <aside class="top-offer-card" aria-label="Oferta atual de {html.escape(short_name)}">
+          <a
+            href="{html.escape(affiliate_url)}"
+            target="_blank"
+            rel="sponsored noopener noreferrer"
+            class="top-offer-thumb"
+            title="Ver oferta de {html.escape(short_name)} no Mercado Livre"
+            aria-label="Ver oferta de {html.escape(short_name)} no Mercado Livre"
+            data-ga-affiliate="1"
+            data-ga-placement="hero_image"
+            data-product-id="{html.escape(pid)}"
+            data-product-name="{html.escape(product['title'][:100])}"
+            data-category="{html.escape(cat_slug)}"
+            data-price="{price:.2f}"
+            data-discount-percent="{discount}"
+          >
+            <img src="{html.escape(cover_img)}" alt="{html.escape(alt_text)}" loading="eager" fetchpriority="high" decoding="async" />
+          </a>
+          <div class="top-offer-info">
+            <div class="top-offer-badge-row">{"".join(badges)}</div>
+            <p class="top-offer-name">{html.escape(product['title'])}</p>
+            <div class="top-offer-prices">
+              {old_price_html}
+              <span class="top-offer-price-now">{html.escape(format_brl(price))}</span>
+            </div>
+          </div>
+          <div class="top-offer-cta-col">
+            <a
+              href="{html.escape(affiliate_url)}"
+              target="_blank"
+              rel="sponsored noopener noreferrer"
+              class="btn-affiliate-primary"
+              data-ga-affiliate="1"
+              data-ga-placement="top_offer_card"
+              data-product-id="{html.escape(pid)}"
+              data-product-name="{html.escape(product['title'][:100])}"
+              data-category="{html.escape(cat_slug)}"
+              data-price="{price:.2f}"
+              data-discount-percent="{discount}"
+            >{html.escape(cta_label)}</a>
+            <a
+              href="{html.escape(vitrine_category_url)}"
+              class="wtb-secondary-link"
+              data-ga-vitrine-cat="{html.escape(cat_slug)}"
+              data-ga-placement="top_offer_vitrine"
+            >Ver mais em {html.escape(cat_name)}</a>
+          </div>
+        </aside>"""
+
+
+def render_verdict_box(article: dict[str, Any], product: dict[str, Any], month_year: str) -> str:
+    """Renderiza o bloco 'Resumo Rápido / Veredito' (TL;DR para Google e buscas por IA)."""
+    v = build_verdict_summary(article, product)
+    return f"""        <section class="verdict-box" aria-label="Resumo rápido e veredito">
+          <div class="verdict-box-head">
+            <h2 class="verdict-box-title">Resumo Rápido — Veredito CharmePro</h2>
+            <span class="verdict-box-tag">Atualizado em {html.escape(month_year)}</span>
+          </div>
+          <dl class="verdict-grid">
+            <div class="verdict-item">
+              <dt>Para quem vale a pena</dt>
+              <dd>{html.escape(v['whoFor'])}</dd>
+            </div>
+            <div class="verdict-item verdict-item--pro">
+              <dt>Principal destaque (pró)</dt>
+              <dd>{html.escape(v['mainPro'])}</dd>
+            </div>
+            <div class="verdict-item verdict-item--con">
+              <dt>Ponto de atenção (contra real)</dt>
+              <dd>{html.escape(v['mainCon'])}</dd>
+            </div>
+            <div class="verdict-item verdict-item--price">
+              <dt>Faixa de preço / oferta atual</dt>
+              <dd>{html.escape(v['priceSummary'])}</dd>
+            </div>
+          </dl>
+        </section>"""
 
 
 def is_description_broken(desc: str) -> bool:
@@ -1088,10 +1401,12 @@ def detect_product_subtype(product: dict[str, Any]) -> str:
         return "automotivo_geral"
 
     if cat == "informatica":
-        if any(k in t for k in ("filamento", "pla", "petg", "toner", "cartucho", "papel", "resma", "impressora")):
-            return "insumo_impressao"
-        if any(k in t for k in ("controle", "joystick", "mouse", "teclado", "headset", "gift card", "psn", "xbox", "nintendo")):
+        if any(k in t for k in ("gift card", "cartao presente", "assinatura", "digital", "psn", "xbox live", "playstation store", "nintendo eshop")):
+            return "gift_card_digital"
+        if any(k in t for k in ("controle", "joystick", "mouse", "teclado", "headset", "dualsense", "gamepad")):
             return "periferico_gamer"
+        if any(re.search(rf"\b{re.escape(k)}\b", t) for k in ("filamento", "pla", "petg", "toner", "cartucho", "papel", "resma", "impressora")):
+            return "insumo_impressao"
         if any(k in t for k in ("cabo de rede", "cat6", "roteador", "repetidor", "switch", "ssd", "pendrive", "hd")):
             return "rede_armazenamento"
         return "informatica_geral"
@@ -1100,232 +1415,234 @@ def detect_product_subtype(product: dict[str, Any]) -> str:
 
 
 def build_subtype_faqs(article: dict[str, Any], product: dict[str, Any]) -> list[tuple[str, str]]:
-    """Gera 4 perguntas frequentes específicas por subtipo sem inventar especificações ausentes."""
+    """
+    Gera 3 perguntas frequentes reais de comprador específicas por subtipo:
+    1) Voltagem / compatibilidade / uso prático
+    2) Garantia, procedência e vendedor confiável
+    3) Se o preço atual compensa (puxando preço real e economia frente ao top de linha)
+    """
     short_name = article["shortName"]
     cat_name = article["category"]
-    price_str = format_brl(float(product["price"]))
+    price = float(product["price"])
+    orig_price = product.get("originalPrice")
+    discount = int(product.get("discountPercent") or 0)
+    price_str = format_brl(price)
     facts = extract_verified_facts(product)
     subtype = detect_product_subtype(product)
+    top_label, top_price = get_top_line_reference(product)
+    savings = max(0.0, top_price - price)
+
+    discount_clause = (
+        f" (com {discount}% OFF sobre {format_brl(float(orig_price))})"
+        if discount > 0 and isinstance(orig_price, (int, float)) and float(orig_price) > price
+        else ""
+    )
+    savings_clause = (
+        f" — economia estimada de cerca de {format_brl(savings)} frente a um {top_label.lower()}"
+        if savings >= 25
+        else ""
+    )
+    price_worth_answer = (
+        f"No valor de referência atual de {price_str}{discount_clause}{savings_clause}, "
+        f"{short_name} entrega ótimo equilíbrio entre recursos práticos e gasto real para a maioria dos compradores. "
+        "Como preço, frete e estoque oscilam no Mercado Livre, vale conferir a condição ativa diretamente na oferta antes de fechar."
+    )
 
     if subtype == "creatina":
         return [
             (
-                f"{short_name} precisa de fase de saturação ou basta tomar todos os dias?",
-                "A creatina monohidratada funciona por acúmulo contínuo nos músculos: o mais importante é a constância diária "
-                "(conforme orientação do rótulo ou profissional de saúde), sem obrigatoriedade de saturação.",
+                f"{short_name} precisa de saturação ou basta tomar todos os dias?",
+                "A creatina monohidratada age por acúmulo contínuo: o que traz resultado é o consumo diário regular "
+                "(conforme rótulo ou orientação profissional), sem obrigatoriedade de fase de saturação.",
             ),
             (
-                f"Qual a diferença prática entre {short_name} e uma creatina importada com selo Creapure?",
-                f"A versão com selo Creapure custa bem mais por dose; já esta opção de referência ({price_str}, volume {facts['capacity']}) "
-                "reduz bastante o custo mensal. Sempre confira pureza, tabela nutricional e vendedor oficial no anúncio.",
+                "Como confirmar pureza, lote e vendedor confiável ao comprar creatina no Mercado Livre?",
+                "Verifique na página da oferta se a loja é oficial ou bem avaliada, confira o selo/lacre original, "
+                "a data de validade e a lista de ingredientes (apenas creatina monohidratada, sem carboidratos extras).",
             ),
             (
-                "Como avaliar pureza, rendimento por dose e solubilidade antes de comprar creatina?",
-                "Verifique na ficha do anúncio se a lista de ingredientes contém apenas creatina monohidratada (sem maltodextrina), "
-                "confira o lote/validade e divida o valor total pela quantidade de porções para comparar o custo real.",
-            ),
-            (
-                "O preço de referência e o frete grátis desta creatina podem mudar?",
-                "Sim. O valor exibido reflete o catálogo CharmePro na data da atualização, mas preço, frete e disponibilidade "
-                "são controlados pelos vendedores no Mercado Livre e podem mudar a qualquer momento.",
+                f"O preço atual ({price_str}) de {short_name} compensa em relação a opções importadas?",
+                price_worth_answer,
             ),
         ]
 
     if subtype == "whey_proteina":
         return [
             (
-                f"O {short_name} é concentrado, isolado ou blend? O que muda na prática?",
-                "Confirme no rótulo do anúncio o tipo de proteína e o teor de carboidratos/lactose por porção. "
-                "O whey concentrado costuma entregar melhor custo-benefício; o isolado faz mais sentido para quem tem restrição à lactose.",
+                f"{short_name} é indicado para quem tem sensibilidade à lactose?",
+                "Confirme na tabela nutricional do anúncio se a fórmula é concentrada, isolada ou blend e o teor de carboidratos/lactose por dose. "
+                "Quem busca menor custo por dose costuma escolher o concentrado; quem tem restrição à lactose deve priorizar versões isoladas.",
             ),
             (
-                "Como comparar o custo por dose de proteína antes de fechar a compra?",
-                f"Com preço de referência de {price_str} ({facts['capacity']}), divida o valor pelo total de scoops da embalagem "
-                "e compare quantos gramas de proteína vêm em cada porção na tabela nutricional do anúncio.",
+                "Como checar procedência, lacre e garantia ao comprar suplementos online?",
+                "Dê preferência a loja oficial ou vendedor com reputação verde alta no Mercado Livre, confira o lacre de fábrica na entrega "
+                "e valide sabor e peso selecionados antes de finalizar o carrinho.",
             ),
             (
-                "Qual a diferença entre embalagem refil e pote rígido em suplementos proteicos?",
-                "A fórmula costuma ser equivalente, mas embalagens refil normalmente saem mais em conta por quilo. "
-                "Verifique sempre se o lacre é original e se o sabor escolhido está correto no carrinho.",
-            ),
-            (
-                "Preço e disponibilidade deste suplemento são fixos?",
-                "Não. Os valores acompanham o catálogo CharmePro no momento da atualização e podem variar no Mercado Livre conforme estoque.",
+                f"O preço atual ({price_str}) de {short_name} vale a pena pelo rendimento?",
+                price_worth_answer,
             ),
         ]
 
     if subtype == "fone_bluetooth":
         return [
             (
-                f"{short_name} funciona bem tanto em Android quanto em iPhone?",
-                f"Sim, fones Bluetooth ({facts['connectivity']}) pareiam com celulares Android, iOS, notebooks e tablets. "
-                "Recursos extras de aplicativo ou equalização devem ser confirmados na descrição oficial do anúncio.",
+                f"{short_name} é compatível com Android, iPhone e notebook?",
+                f"Sim, fones Bluetooth ({facts['connectivity']}) conectam em Android, iOS, computadores e tablets. "
+                f"Para treinos ou rua, confira no anúncio o grau de proteção contra suor ({facts['protection']}) e a autonomia ({facts['battery']}).",
             ),
             (
-                f"Qual a diferença prática entre {short_name} e um fone topo de linha com ANC avançado?",
-                f"Na faixa de {price_str}, o foco é entregar bom áudio diário, chamadas claras e autonomia ({facts['battery']}) gastando bem menos. "
-                "Modelos topo de linha se destacam principalmente em cancelamento ativo de ruído (ANC) extremo em voos e áudio lossless.",
+                "Como garantir produto original, nota fiscal e vendedor confiável no Mercado Livre?",
+                "Confira se o anúncio pertence à loja oficial da marca ou a um vendedor MercadoLíder com alta reputação, "
+                "verifique a emissão de nota fiscal e o prazo de garantia descrito na página do produto.",
             ),
             (
-                "O que conferir sobre encaixe na orelha, proteção contra suor e bateria antes de comprar?",
-                f"Verifique o tamanho das ponteiras de silicone inclusas, a proteção contra respingos ({facts['protection']}) "
-                "para uso em treinos e se a autonomia divulgada soma o estojo de carregamento.",
-            ),
-            (
-                "O preço e o estoque deste fone podem variar no Mercado Livre?",
-                "Sim. Preço, desconto e condição de frete variam diretamente no anúncio do vendedor e devem ser conferidos antes de finalizar.",
+                f"Na faixa de {price_str}, {short_name} compensa frente a um fone topo de linha?",
+                price_worth_answer,
             ),
         ]
 
     if subtype == "caixa_som":
         return [
             (
-                f"A potência de {short_name} atende ambientes abertos ou apenas internos?",
-                f"Confira a potência real informada ({facts['power']}) e o tamanho do ambiente: modelos compactos brilham em quartos e salas; "
-                "para áreas externas amplas, vale observar potência RMS e se há pareamento estéreo (TWS).",
+                f"{short_name} aguenta uso ao ar livre e tem compatibilidade Bluetooth universal?",
+                f"Sim para pareamento Bluetooth com celulares e notebooks; para áreas externas, confirme a potência real ({facts['power']}), "
+                f"a duração de bateria ({facts['battery']}) e o nível de proteção contra água/poeira ({facts['protection']}) no anúncio.",
             ),
             (
-                "Qual a diferença entre resistência a respingos e prova d'água em caixas de som?",
-                f"Verifique o grau IP no anúncio ({facts['protection']}): IPX4/IPX5 protege contra respingos e chuva leve, "
-                "enquanto IP67/IP68 suporta poeira intensa e imersão breve.",
+                "Como verificar garantia do fabricante e vendedor confiável antes de fechar?",
+                "Prefira loja oficial ou vendedor com reputação alta e entrega FULL, confirmando nota fiscal, garantia nacional "
+                "e os cabos/acessórios incluídos na embalagem.",
             ),
             (
-                "A autonomia de bateria varia conforme o volume utilizado?",
-                f"Sim. A duração estimada ({facts['battery']}) costuma ser medida em volume moderado; uso contínuo no volume máximo ou com luzes LED ligadas reduz as horas reais.",
-            ),
-            (
-                "Preço e frete desta caixa de som podem mudar?",
-                f"Sim. O preço de referência ({price_str}) é atualizado periodicamente, mas o valor final depende da oferta ativa no Mercado Livre.",
+                f"O preço atual ({price_str}) desta caixa de som compensa?",
+                price_worth_answer,
             ),
         ]
 
     if subtype == "smartphone":
         return [
             (
-                f"O armazenamento ({facts['storage']}) e a RAM ({facts['ram']}) de {short_name} atendem bem o dia a dia?",
-                "Para redes sociais, mensageiros, bancos, fotos e streaming, espaço amplo evita alertas de memória cheia por bastante tempo. "
-                "Para jogos 3D pesados ou edição intensa, confirme o processador exato na ficha do anúncio.",
+                f"Armazenamento ({facts['storage']}), RAM ({facts['ram']}) e rede ({facts['connectivity']}): atende bem o uso diário?",
+                "Para bancos, redes sociais, fotos, vídeos e mensageiros, espaço amplo evita falta de memória no dia a dia. "
+                "Antes de fechar, confirme na ficha do anúncio se traz 4G ou 5G, NFC e carregador incluso na caixa.",
             ),
             (
-                f"Quando vale economizar em {short_name} em vez de comprar um celular topo de linha?",
-                f"Custando em torno de {price_str}, a economia frente a um flagship passa de milhares de reais. "
-                "O topo de linha compensa principalmente para quem exige zoom óptico profissional, gravação noturna avançada ou taxa máxima em games.",
+                "O aparelho tem selo Anatel, garantia nacional e vendedor confiável?",
+                "Sempre confirme na página da oferta no Mercado Livre se o vendedor é loja oficial ou MercadoLíder, "
+                "se há emissão de nota fiscal, homologação Anatel e garantia de 12 meses no Brasil.",
             ),
             (
-                "Conectividade (4G/5G, NFC), bateria e carregador na caixa: o que confirmar antes de comprar?",
-                f"Confirme na página do anúncio a conectividade ({facts['connectivity']}), a capacidade da bateria ({facts['battery']}), "
-                "se o carregador acompanha a caixa e se o aparelho possui garantia nacional / selo Anatel.",
-            ),
-            (
-                "O preço deste smartphone no Mercado Livre pode alterar?",
-                "Sim. Valores de celulares oscilam com frequência conforme cor, estoque e promoções do vendedor; confira o preço final no link da oferta.",
+                f"O preço atual ({price_str}) de {short_name} realmente compensa hoje?",
+                price_worth_answer,
             ),
         ]
 
     if subtype == "carregador_cabo":
         return [
             (
-                f"{short_name} funciona em qualquer celular ou depende do padrão do conector?",
-                f"Verifique sempre o conector do seu aparelho (USB-C, Lightning ou Micro-USB) e a potência suportada ({facts['power']}) "
-                "para garantir carregamento rápido sem aquecimento excessivo.",
+                f"{short_name} é compatível com meu celular e seguro para a bateria?",
+                f"Confira o tipo de conector (USB-C, Lightning ou Micro-USB) e a potência ({facts['power']}). "
+                "Carregadores certificados ajustam a entrega de energia automaticamente ao limite do aparelho.",
             ),
             (
-                "Usar carregador com potência maior que o celular suporta danifica a bateria?",
-                "Carregadores certificados com gerenciamento inteligente negociam a potência automaticamente com o aparelho. "
-                "Dê preferência a modelos com selo Anatel e vendedor confiável (a confirmar no anúncio).",
+                "Como saber se o carregador/cabo é original e de vendedor confiável?",
+                "Dê preferência a loja oficial ou vendedor com alta reputação, confira selo Anatel, nota fiscal "
+                "e se o kit inclui fonte e cabo (ou apenas um dos itens).",
             ),
             (
-                "Qual a diferença entre comprar o kit completo (fonte + cabo) ou apenas o adaptador?",
-                "Confirme nos itens inclusos do anúncio se o cabo acompanha a fonte e qual o comprimento, evitando surpresas na entrega.",
-            ),
-            (
-                "O valor de referência pode mudar?",
-                f"Sim. O preço de referência ({price_str}) reflete o catálogo CharmePro na data da atualização e pode mudar no Mercado Livre.",
+                f"Pelo valor atual ({price_str}), {short_name} compensa?",
+                price_worth_answer,
             ),
         ]
 
     if subtype in ("eletro_cozinha", "climatizacao", "limpeza_casa", "eletro_geral"):
         return [
             (
-                f"{short_name} é 127V, 220V ou bivolt? Como evitar erro na compra?",
-                f"Voltagem identificada no título: {facts['voltage']}. Antes de finalizar no Mercado Livre, selecione exatamente a tensão "
-                "da tomada da sua residência (127V ou 220V), pois ligar na voltagem incorreta pode queimar o equipamento.",
+                f"{short_name} é 127V, 220V ou bivolt? O que conferir antes de comprar?",
+                f"Voltagem identificada no catálogo: {facts['voltage']}. Antes de finalizar no Mercado Livre, selecione exatamente a tensão "
+                "da tomada da sua casa (127V ou 220V) e confira a potência/capacidade na ficha técnica.",
             ),
             (
-                f"A capacidade ({facts['capacity']}) e potência ({facts['power']}) atendem bem o tamanho da minha casa?",
-                "Compare as dimensões e a capacidade com o número de pessoas da residência e o espaço disponível na bancada ou no cômodo. "
-                "Quando algum dado não aparecer no título, confira a ficha técnica completa no anúncio.",
+                "Como validar garantia do fabricante, selo Inmetro e vendedor confiável?",
+                "Verifique na página da oferta se o vendedor emite nota fiscal (essencial para acionar a assistência autorizada da marca), "
+                "confira a reputação da loja e o prazo de garantia oficial.",
             ),
             (
-                "Peças removíveis, limpeza e garantia do fabricante: o que verificar antes de fechar?",
-                "Confirme se cestos, grades ou filtros são removíveis para lavagem prática e verifique o prazo de garantia do fabricante na página da oferta.",
-            ),
-            (
-                "O preço e o frete deste eletrodoméstico podem variar?",
-                f"Sim. O valor de referência ({price_str}) e o frete variam conforme o CEP e o estoque do vendedor no Mercado Livre.",
+                f"O preço atual ({price_str}) de {short_name} compensa frente a modelos premium?",
+                price_worth_answer,
             ),
         ]
 
     if subtype in ("automotivo_eletrico", "encaixe_tamanho_veiculo", "automotivo_geral"):
         return [
             (
-                f"{short_name} funciona em tomada 12V do carro, 127V/220V ou bateria interna?",
-                f"Alimentação observada no catálogo: {facts['voltage']} (potência: {facts['power']}). "
-                "Confirme no anúncio o tipo de tomada, amperagem e acessórios inclusos antes de finalizar.",
+                f"Voltagem ({facts['voltage']}) e compatibilidade: como evitar erro no pedido?",
+                f"Confira no anúncio a alimentação exata (12V do carro, 127V/220V ou bateria interna), potência ({facts['power']}) "
+                "e a tabela de medidas ou aplicação por modelo/ano do veículo antes de finalizar.",
             ),
             (
-                "Como confirmar encaixe, medidas ou tamanho correto para meu carro/moto?",
-                "Verifique sempre a tabela de medidas (P/M/G/GG em capas/equipamentos ou compatibilidade por ano/modelo do veículo) "
-                "diretamente na descrição do vendedor para evitar trocas.",
+                "O produto tem garantia e vendedor confiável no Mercado Livre?",
+                "Cheque a reputação do vendedor, as avaliações recentes de compradores com o mesmo carro/moto e a cobertura de Compra Garantida "
+                "e nota fiscal diretamente na página da oferta.",
             ),
             (
-                "Este item serve para uso contínuo profissional ou manutenção particular?",
-                "A maioria dos acessórios compactos custo-benefício é ideal para emergências na estrada e manutenção particular em casa; "
-                "para uso comercial pesado em oficina, compare o ciclo de trabalho contínuo.",
+                f"O valor atual ({price_str}) de {short_name} vale a pena?",
+                price_worth_answer,
+            ),
+        ]
+
+    if subtype == "gift_card_digital":
+        return [
+            (
+                f"{short_name} funciona em qualquer conta ou precisa ser conta brasileira?",
+                "Cartões-presente digitais exigem que a conta da loja (PSN, Xbox ou Nintendo) seja da mesma região indicada no anúncio (normalmente Brasil). "
+                "Confirme a região e as instruções de resgate antes de finalizar.",
             ),
             (
-                "O preço de referência pode mudar no Mercado Livre?",
-                f"Sim. O valor atual ({price_str}) e a disponibilidade podem mudar conforme promoções e estoque do vendedor.",
+                "Como receber o código digital com segurança e vendedor confiável?",
+                "Compre sempre de loja oficial ou vendedor com reputação máxima no Mercado Livre e confira na descrição se o envio do código "
+                "é imediato pelo chat/e-mail e não reembolsável após o resgate.",
+            ),
+            (
+                f"Comprar {short_name} ({price_str}) pelo Mercado Livre compensa?",
+                f"Pelo valor de referência de {price_str}{discount_clause}, é uma forma prática de adicionar saldo, controlar gastos ou presentear "
+                "sem vincular cartão de crédito à conta — sempre conferindo eventuais cupons ou cashback ativos na oferta.",
             ),
         ]
 
     if subtype in ("insumo_impressao", "periferico_gamer", "rede_armazenamento", "informatica_geral"):
         return [
             (
-                f"Como garantir que {short_name} é compatível com meu equipamento ou plataforma?",
-                f"Confira no anúncio a especificação exata (bitola/tolerância em filamentos, padrão {facts['connectivity']} em cabos/redes, "
-                "ou sistema operacional/console compatível em periféricos e códigos digitais).",
+                f"Como confirmar compatibilidade exata de {short_name} com meu PC, console ou impressora?",
+                f"Confira na ficha do anúncio a plataforma suportada, padrão de conexão ({facts['connectivity']}) ou especificação técnica "
+                "(como bitola/modelo compatível), evitando incompatibilidades na instalação.",
             ),
             (
-                f"Qual a vantagem de escolher {short_name} ({price_str}) frente a uma linha profissional/corporativa?",
-                "Para home office, estudos, projetos maker ou jogos casuais, o custo por uso é muito mais vantajoso mantendo estabilidade "
-                "no dia a dia, sem pagar por certificações corporativas que não serão usadas.",
+                "Como conferir garantia, nota fiscal e reputação do vendedor antes de comprar?",
+                "Priorize loja oficial ou vendedor bem avaliado no Mercado Livre, verificando emissão de nota fiscal, "
+                "garantia nacional e prazo de entrega para o seu CEP.",
             ),
             (
-                "O que checar sobre garantia, nota fiscal e prazo de entrega?",
-                "Verifique na página do vendedor se há nota fiscal, garantia nacional e o prazo estimado para o seu CEP.",
-            ),
-            (
-                "Os valores exibidos neste guia podem mudar?",
-                "Sim. Os preços refletem o catálogo CharmePro na última atualização e podem sofrer alteração a qualquer momento no Mercado Livre.",
+                f"O preço atual ({price_str}) de {short_name} compensa hoje?",
+                price_worth_answer,
             ),
         ]
 
     return [
         (
-            f"{short_name} vale a pena em relação a um modelo top de linha?",
-            f"Para quem busca uso cotidiano prático em {cat_name}, o valor de referência ({price_str}) "
-            "traz economia expressiva frente à faixa premium sem abrir mão dos recursos essenciais.",
+            f"O que confirmar sobre compatibilidade e especificações de {short_name} antes de comprar?",
+            f"Confira sempre na página da oferta itens como voltagem ({facts['voltage']}), conectividade ({facts['connectivity']}), "
+            "medidas e acessórios inclusos na caixa para garantir adequação ao seu uso.",
         ),
         (
-            f"O que confirmar antes de comprar na categoria {cat_name}?",
-            "Confira sempre os itens marcados como 'A confirmar no anúncio' (como voltagem, garantia do fabricante, "
-            "compatibilidade exata ou acessórios inclusos), além de frete e prazo para o seu CEP.",
+            "Como garantir vendedor confiável, nota fiscal e garantia no Mercado Livre?",
+            "Verifique se o anúncio é de loja oficial ou vendedor com reputação alta, confira avaliações recentes de compradores "
+            "e a política de garantia e devolução exibida na oferta.",
         ),
         (
-            "Os preços exibidos neste guia podem mudar?",
-            "Sim. Os valores refletem o catálogo CharmePro na data da atualização, mas preço e estoque são "
-            "controlados pelos vendedores no Mercado Livre e podem mudar a qualquer momento.",
+            f"O preço atual ({price_str}) de {short_name} compensa em {cat_name}?",
+            price_worth_answer,
         ),
     ]
 
@@ -1384,6 +1701,7 @@ def render_where_to_buy_block(
     placement: str = "wtb_mid",
     dark: bool = False,
     heading_label: str = "Onde comprar",
+    cta_label: str | None = None,
 ) -> str:
     price = float(product["price"])
     orig_price = product.get("originalPrice")
@@ -1392,6 +1710,7 @@ def render_where_to_buy_block(
     affiliate_url = str(product["affiliateUrl"]).strip()
     pid = str(product.get("productId") or "")
     cat_slug = str(product.get("categorySlug") or "")
+    resolved_cta = cta_label or pick_cta_label(pid, CTA_LABELS_END if dark else CTA_LABELS_TOP)
 
     meta_parts: list[str] = []
     if isinstance(orig_price, (int, float)) and float(orig_price) > price:
@@ -1441,7 +1760,7 @@ def render_where_to_buy_block(
                 data-price="{price:.2f}"
                 data-discount-percent="{discount}"
               >
-                Ver preço no Mercado Livre →
+                {html.escape(resolved_cta)}
               </a>
               <a
                 href="{html.escape(vitrine_category_url)}"
@@ -1473,8 +1792,12 @@ def render_article_html(
     pub_date = article["publishedAt"]
     mod_date = article.get("updatedAt") or pub_date
     pub_date_br = format_date_br(pub_date)
+    month_year = format_month_year_br(mod_date)
     cover_img = article["image"]
     alt_text = f"{article['shortName']} — guia informativo de compra CharmePro na categoria {cat_name}"
+
+    top_offer_html = render_top_offer_card(article, product, utm_url)
+    verdict_html = render_verdict_box(article, product, month_year)
 
     specs = extract_spec_chips(product)
     specs_html = "".join(f'<span class="spec-chip">{html.escape(sp)}</span>' for sp in specs)
@@ -1659,7 +1982,7 @@ def render_article_html(
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="blog.css?v=4" />
+  <link rel="stylesheet" href="blog.css?v={BLOG_CSS_VERSION}" />
 
   <script type="application/ld+json">
 {json_ld_post}
@@ -1700,7 +2023,7 @@ def render_article_html(
         <header>
           <div class="article-meta-row">
             <span class="cat-badge">{html.escape(cat_name)}</span>
-            <time datetime="{html.escape(pub_date)}">Publicado em {html.escape(pub_date_br)}</time>
+            <time datetime="{html.escape(pub_date)}">Guia Atualizado — {html.escape(month_year)}</time>
             <span>• 4 min de leitura</span>
           </div>
           <h1 class="article-title">{html.escape(title)}</h1>
@@ -1708,27 +2031,9 @@ def render_article_html(
         </header>
 
 {alt_notice_html}
-        <figure class="article-cover">
-          <a
-            href="{html.escape(affiliate_url)}"
-            target="_blank"
-            rel="sponsored noopener noreferrer"
-            class="article-cover-link"
-            title="{html.escape(cover_link_label)}"
-            aria-label="{html.escape(cover_link_label)}"
-            data-ga-affiliate="1"
-            data-ga-placement="hero_image"
-            data-product-id="{html.escape(str(product.get('productId', '')))}"
-            data-product-name="{html.escape(product['title'][:100])}"
-            data-category="{html.escape(cat_slug)}"
-            data-price="{float(product['price']):.2f}"
-            data-discount-percent="{int(product.get('discountPercent') or 0)}"
-          >
-            <img src="{html.escape(cover_img)}" alt="{html.escape(alt_text)}" loading="eager" fetchpriority="high" decoding="async" />
-            <span class="article-cover-hint" aria-hidden="true">Ver oferta no Mercado Livre ↗</span>
-          </a>
-          <figcaption>{html.escape(product['title'])} — referência da categoria {html.escape(cat_name)}</figcaption>
-        </figure>
+{top_offer_html}
+
+{verdict_html}
 
         <div class="specs-strip" aria-label="Destaques técnicos observados">
           {specs_html}
@@ -1743,8 +2048,6 @@ def render_article_html(
             prefere unir praticidade, boa aceitação de mercado e retorno consistente no uso diário — sem precisar
             investir em especificações técnicas que acabam ficando subutilizadas.
           </p>
-
-{wtb_mid}
 
           <h2>O que realmente importa na hora de escolher</h2>
           <p>
@@ -2066,7 +2369,7 @@ def render_category_hub_html(
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="blog.css?v=4" />
+  <link rel="stylesheet" href="blog.css?v={BLOG_CSS_VERSION}" />
 
   <script type="application/ld+json">
 {json.dumps(ld_collection, ensure_ascii=False, indent=2)}
@@ -2361,7 +2664,7 @@ def render_comparative_html(
                 data-price="{price:.2f}"
                 data-discount-percent="{discount}"
               >
-                Ver preço no Mercado Livre →
+                {html.escape(pick_cta_label(pid, CTA_LABELS_TOP))}
               </a>
               <a
                 href="{html.escape(vitrine_url)}"
@@ -2476,7 +2779,7 @@ def render_comparative_html(
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="blog.css?v=4" />
+  <link rel="stylesheet" href="blog.css?v={BLOG_CSS_VERSION}" />
 
   <script type="application/ld+json">
 {json.dumps(ld_article, ensure_ascii=False, indent=2)}
@@ -2645,9 +2948,17 @@ def render_blog_index(articles: list[dict[str, Any]]) -> str:
 
     cards_html_list: list[str] = []
     for a in ordered:
-        price_chip = (
-            f" • {format_brl(float(a['price']))}" if isinstance(a.get("price"), (int, float)) and a["price"] > 0 else ""
-        )
+        has_price = isinstance(a.get("price"), (int, float)) and float(a["price"]) > 0
+        disc_val = int(a.get("discountPercent") or 0)
+        offer_strip = ""
+        if has_price:
+            disc_html = f'<span class="article-card-discount">{disc_val}% OFF</span>' if disc_val >= 10 else ""
+            offer_strip = (
+                f'<div class="article-card-offer-strip">'
+                f'<span class="article-card-price">{html.escape(format_brl(float(a["price"])))}</span>'
+                f'{disc_html}'
+                f'</div>'
+            )
         cards_html_list.append(
             f"""        <article class="article-card" data-category="{html.escape(a['categorySlug'])}">
           <a href="{html.escape(a['slug'])}.html" class="article-card-media" aria-label="Ler {html.escape(a['title'])}">
@@ -2656,18 +2967,20 @@ def render_blog_index(articles: list[dict[str, Any]]) -> str:
           <div class="article-card-body">
             <div class="article-card-top">
               <span class="cat-badge">{html.escape(a['category'])}</span>
-              <time datetime="{html.escape(a['publishedAt'])}">{html.escape(format_date_br(a['publishedAt']))}{html.escape(price_chip)}</time>
+              <time datetime="{html.escape(a['publishedAt'])}">{html.escape(format_date_br(a['publishedAt']))}</time>
             </div>
             <h3><a href="{html.escape(a['slug'])}.html">{html.escape(a['title'])}</a></h3>
+            {offer_strip}
             <p class="article-card-excerpt">{html.escape(a['summary'])}</p>
-            <a href="{html.escape(a['slug'])}.html" class="article-card-link">Ler guia completo →</a>
+            <a href="{html.escape(a['slug'])}.html" class="article-card-link">Ler análise e ver oferta →</a>
           </div>
         </article>"""
         )
 
     cards_html = "\n".join(cards_html_list)
     canonical_url = f"{SITE_URL}/blog/"
-    first_img = ordered[0]["image"] if ordered else f"{SITE_URL}/logo.png"
+    latest_date = ordered[0].get("updatedAt") or ordered[0].get("publishedAt") if ordered else None
+    month_year_idx = format_month_year_br(latest_date)
 
     ld_blog = {
         "@context": "https://schema.org",
@@ -2746,8 +3059,8 @@ def render_blog_index(articles: list[dict[str, Any]]) -> str:
 {GA4_HEAD_SNIPPET}
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Blog CharmePro • Guias de Compra, Comparativos e Análises</title>
-  <meta name="description" content="Guias práticos de compra e comparativos custo-benefício vs. top de linha em celulares, eletrônicos, informática, eletrodomésticos, veículos e esportes." />
+  <title>Blog CharmePro • Guias de Compra e Comparativos ({html.escape(month_year_idx)})</title>
+  <meta name="description" content="Guias atualizados ({html.escape(month_year_idx)}) com veredito rápido, prós, pontos de atenção e comparativos reais em celulares, áudio, informática e casa." />
   <meta name="robots" content="index, follow" />
   <meta name="theme-color" content="#000000" />
   <link rel="canonical" href="{canonical_url}" />
@@ -2756,21 +3069,21 @@ def render_blog_index(articles: list[dict[str, Any]]) -> str:
   <meta property="og:type" content="website" />
   <meta property="og:locale" content="pt_BR" />
   <meta property="og:site_name" content="CharmePro" />
-  <meta property="og:title" content="Blog CharmePro • Guias de Compra e Comparativos" />
-  <meta property="og:description" content="Descubra o que realmente importa antes de comprar com nossos guias práticos e comparativos por categoria." />
+  <meta property="og:title" content="Blog CharmePro • Guias de Compra e Comparativos ({html.escape(month_year_idx)})" />
+  <meta property="og:description" content="Vereditos diretos, prós, pontos de atenção e ofertas atualizadas para ajudar você a escolher melhor em {html.escape(month_year_idx)}." />
   <meta property="og:image" content="{OG_COVER_URL}" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
   <meta property="og:url" content="{canonical_url}" />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="Blog CharmePro • Guias de Compra e Comparativos" />
-  <meta name="twitter:description" content="Descubra o que realmente importa antes de comprar com nossos guias práticos e comparativos por categoria." />
+  <meta name="twitter:title" content="Blog CharmePro • Guias de Compra e Comparativos ({html.escape(month_year_idx)})" />
+  <meta name="twitter:description" content="Vereditos diretos, prós, pontos de atenção e ofertas atualizadas para ajudar você a escolher melhor em {html.escape(month_year_idx)}." />
   <meta name="twitter:image" content="{OG_COVER_URL}" />
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="blog.css?v=5" />
+  <link rel="stylesheet" href="blog.css?v={BLOG_CSS_VERSION}" />
 
   <script type="application/ld+json">
 {json_ld}
@@ -2799,11 +3112,11 @@ def render_blog_index(articles: list[dict[str, Any]]) -> str:
 
   <section class="blog-hero">
     <div class="container">
-      <span class="blog-hero-kicker">Guias Editoriais • Atualização Contínua</span>
+      <span class="blog-hero-kicker">Guia Atualizado — {html.escape(month_year_idx)} • Ofertas Verificadas</span>
       <h1><span>Blog CharmePro</span> — Guias de Compra e Comparativos</h1>
       <p>
-        Análises diretas ao ponto, critérios que realmente importam e comparativos com modelos top de linha
-        para ajudar você a escolher melhor.
+        Vereditos diretos ao ponto, prós e pontos de atenção reais e comparativos com modelos top de linha
+        para decidir com mais segurança.
       </p>
     </div>
   </section>
@@ -2970,18 +3283,25 @@ def build_article_record(
     cat_slug = str(product.get("categorySlug", ""))
     cat_name = str(product.get("category", "Ofertas"))
     editorial = CATEGORY_EDITORIAL.get(cat_slug, CATEGORY_EDITORIAL["eletronicos-audio-e-video"])
-    short_name = clean_short_name(product["title"], 50)
+    short_name = clean_short_name(product["title"], 48)
+    month_year = format_month_year_br(today_dt)
 
     tmpl = TITLE_TEMPLATES[title_index % len(TITLE_TEMPLATES)]
-    article_title = tmpl.format(short_name=short_name, cat_noun=editorial["noun"])
+    article_title = tmpl.format(short_name=short_name, cat_noun=editorial["noun"], month_year=month_year)
     if len(article_title) > 108:
-        article_title = f"{short_name}: guia de compra e comparativo"
+        shorter = clean_short_name(product["title"], 38)
+        article_title = tmpl.format(short_name=shorter, cat_noun=editorial["noun"], month_year=month_year)
+    if len(article_title) > 112:
+        article_title = f"{clean_short_name(product['title'], 42)} vale a pena? Guia Atualizado — {month_year}"
 
-    description = build_clean_description(short_name, cat_name)
+    description = build_clean_description(short_name, cat_name, product=product, month_year=month_year)
 
+    price_str = format_brl(float(product["price"]))
+    disc = int(product.get("discountPercent") or 0)
+    disc_note = f" ({disc}% OFF)" if disc >= 10 else ""
     summary = (
-        f"Análise prática de {cat_name}: saiba para quem {short_name} é indicado, "
-        f"quais critérios avaliar e quanto economiza frente a um modelo top de linha."
+        f"Veredito atualizado ({month_year}) em {cat_name}: para quem {short_name} vale a pena, "
+        f"principal destaque, ponto de atenção e oferta atual em {price_str}{disc_note}."
     )
 
     today_iso = today_dt.strftime("%Y-%m-%d")
@@ -3074,6 +3394,10 @@ def run_blog_maintenance(
             if home_prod is not None:
                 home_unavail, reason = is_listing_marked_unavailable(home_prod)
                 if not home_unavail:
+                    if is_fixed and (blog_dir / f"{slug}.html").exists():
+                        # Artigos fixed: true permanecem 100% intactos (título, HTML e affiliateUrl baseline)
+                        kept_articles.append(art)
+                        continue
                     old_price = art.get("price")
                     old_orig = art.get("originalPrice")
                     old_disc = art.get("discountPercent")
@@ -3151,13 +3475,11 @@ def run_blog_maintenance(
             else:
                 stored_unavail, reason = is_listing_marked_unavailable(stored_prod)
                 if is_fixed and not stored_unavail and stored_prod is not None:
-                    was_in_home = art.get("inHomeCatalog", True)
-                    art["inHomeCatalog"] = False
-                    if refresh_existing or was_in_home is True or not (blog_dir / f"{slug}.html").exists():
+                    if not (blog_dir / f"{slug}.html").exists():
                         art["updatedAt"] = today_iso
                         refreshed_articles.append(slug)
                     kept_articles.append(art)
-                    print(f"[MANTIDO FIXO NO BLOG] /blog/{slug}.html ({pid}) — fora da rotação da home, link de afiliado preservado.")
+                    print(f"[MANTIDO FIXO NO BLOG] /blog/{slug}.html ({pid}) — protegido e intacto.")
                 else:
                     # Produto dinâmico removido de produtos.json (ou snapshot inválido): atualiza para melhor equivalente ativo
                     sim = find_similar_product(
@@ -3261,13 +3583,18 @@ def run_blog_maintenance(
 
     all_articles = list(reversed(newly_created)) + kept_articles
 
-    # 3. Renderiza HTML dos novos artigos e dos existentes marcados para refresh (usando snapshot próprio quando fora da home!)
+    # 3. Renderiza HTML dos novos artigos e dos existentes marcados para refresh (nunca sobrescreve fixed: true existente!)
     to_render_slugs = {a["slug"] for a in newly_created} | set(refreshed_articles)
     for art in all_articles:
+        if art.get("fixed") is True and (blog_dir / f"{art['slug']}.html").exists():
+            continue
         if is_description_broken(str(art.get("description") or "")):
+            prod_for_desc = art.get("product") if isinstance(art.get("product"), dict) else products_by_id.get(str(art["productId"]))
             art["description"] = build_clean_description(
                 str(art.get("shortName") or art.get("title") or ""),
                 str(art.get("category") or "Ofertas"),
+                product=prod_for_desc,
+                month_year=format_month_year_br(art.get("updatedAt") or art.get("publishedAt") or today_iso),
             )
         art["utmUrl"] = build_vitrine_category_url(
             str(art.get("categorySlug", "")),
