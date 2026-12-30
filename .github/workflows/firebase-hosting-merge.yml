@@ -4,11 +4,21 @@ on:
   push:
     branches:
       - main
+    paths-ignore:
+      - 'scripts/**'
+      - '.github/**'
+      - '*.md'
+      - '.gitignore'
   workflow_dispatch:
+
+concurrency:
+  group: charmepro-firebase-hosting
+  cancel-in-progress: true
 
 jobs:
   deploy_live:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout do repositório
         uses: actions/checkout@v4

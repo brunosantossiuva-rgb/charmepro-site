@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 import sys
@@ -126,13 +127,41 @@ def validate_catalog_data(data: Any) -> dict[str, Any]:
             errors.append(f"Preço inválido (<= 0) em {pid}: {p.get('price')!r}")
 
         orig = p.get("originalPrice")
+        orig_f: float | None = None
         if orig is not None:
             try:
                 orig_f = float(orig)
                 if orig_f <= 0:
                     errors.append(f"originalPrice inválido (<= 0) em {pid}: {orig!r}")
+                    orig_f = None
             except (TypeError, ValueError):
                 errors.append(f"originalPrice não numérico em {pid}: {orig!r}")
+                orig_f = None
+
+        raw_disc = p.get("discountPercent")
+        try:
+            disc = int(raw_disc)
+            if isinstance(raw_disc, bool) or float(raw_disc) != disc or disc < 0 or disc >= 100:
+                raise ValueError("fora da faixa")
+        except (TypeError, ValueError):
+            errors.append(f"discountPercent inválido em {pid}: {raw_disc!r}")
+            disc = None
+
+        if disc is not None and price > 0:
+            if orig_f is not None and orig_f > price:
+                expected_disc = int(math.floor(((orig_f - price) / orig_f) * 100))
+                if abs(disc - expected_disc) > 1:
+                    errors.append(
+                        f"discountPercent inconsistente em {pid}: informado {disc}%, "
+                        f"esperado {expected_disc}% (±1 p.p.) para De {orig_f:.2f} por {price:.2f}"
+                    )
+            else:
+                if orig_f is not None and orig_f <= price:
+                    errors.append(f"originalPrice ({orig_f:.2f}) <= price ({price:.2f}) em {pid}; deve ser null quando não há desconto.")
+                if disc != 0:
+                    errors.append(
+                        f"discountPercent deve ser 0 em {pid} quando originalPrice é null ou <= price (informado: {disc}%)."
+                    )
 
     for slug, count in cat_counts.items():
         if count != EXPECTED_PER_CATEGORY:
