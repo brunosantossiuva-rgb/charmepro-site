@@ -41,6 +41,7 @@ import unicodedata
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 SITE_URL = "https://charmepro.com.br"
 OG_COVER_URL = f"{SITE_URL}/assets/og-cover.png"
@@ -292,6 +293,10 @@ def resolve_price_range_bucket(price: float) -> tuple[str, str]:
     return PRICE_RANGE_SHORTCUTS[3]
 
 
+def sanitize_utm_token(value: str) -> str:
+    return re.sub(r"[^a-z0-9_-]+", "_", str(value or "").replace("+", "_mais").lower()).strip("_")
+
+
 def build_vitrine_price_url(
     price_range: str,
     campaign: str,
@@ -299,11 +304,11 @@ def build_vitrine_price_url(
 ) -> str:
     params = []
     if category_slug:
-        params.append(f"categoria={category_slug}")
-    params.append(f"faixa={price_range}")
+        params.append(f"categoria={quote(str(category_slug), safe='-')}")
+    params.append(f"faixa={quote(str(price_range), safe='-')}")
     params.append("utm_source=blog")
     params.append("utm_medium=seo")
-    params.append(f"utm_campaign={campaign}")
+    params.append(f"utm_campaign={sanitize_utm_token(campaign)}")
     return f"{SITE_URL}/?{'&'.join(params)}"
 
 STOPWORDS_TAIL = {
@@ -3099,7 +3104,7 @@ def render_blog_index(articles: list[dict[str, Any]]) -> str:
         f"""          <a
             class="blog-filter-btn"
             href="{html.escape(build_vitrine_price_url(rng, f'blog_faixa_{rng}'))}"
-            data-ga-vitrine-cat="faixa_{html.escape(rng)}"
+            data-ga-vitrine-cat="faixa_{html.escape(sanitize_utm_token(rng))}"
             data-ga-placement="blog_index_price_shortcut"
           >{html.escape(lbl)} →</a>"""
         for rng, lbl in PRICE_RANGE_SHORTCUTS
@@ -3173,7 +3178,12 @@ def render_blog_index(articles: list[dict[str, Any]]) -> str:
       <nav class="blog-nav" aria-label="Navegação do Blog">
         <a href="/">Vitrine</a>
         <a href="/blog/" class="is-active">Blog</a>
-        <a href="{SITE_URL}/?utm_source=blog&amp;utm_medium=seo&amp;utm_campaign=blog_index" class="blog-nav-cta">Ver vitrine de ofertas →</a>
+        <a
+          href="{SITE_URL}/?utm_source=blog&amp;utm_medium=seo&amp;utm_campaign=blog_index"
+          class="blog-nav-cta"
+          data-ga-vitrine-cat="all"
+          data-ga-placement="blog_index_header_cta"
+        >Ver vitrine de ofertas →</a>
       </nav>
     </div>
   </header>
@@ -3241,7 +3251,11 @@ def render_blog_index(articles: list[dict[str, Any]]) -> str:
         </div>
         <div class="blog-footer-links">
           <a href="/">Vitrine Principal</a>
-          <a href="{SITE_URL}/?utm_source=blog&amp;utm_medium=seo&amp;utm_campaign=blog_footer">Ofertas do Dia</a>
+          <a
+            href="{SITE_URL}/?utm_source=blog&amp;utm_medium=seo&amp;utm_campaign=blog_footer"
+            data-ga-vitrine-cat="all"
+            data-ga-placement="blog_index_footer_cta"
+          >Ofertas do Dia</a>
           <a href="/sitemap.xml">Sitemap</a>
         </div>
       </div>
