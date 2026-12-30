@@ -2770,7 +2770,7 @@ def render_blog_index(articles: list[dict[str, Any]]) -> str:
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="blog.css?v=4" />
+  <link rel="stylesheet" href="blog.css?v=5" />
 
   <script type="application/ld+json">
 {json_ld}
@@ -2877,14 +2877,21 @@ def render_blog_index(articles: list[dict[str, Any]]) -> str:
       pills.addEventListener('click', (event) => {{
         const btn = event.target.closest('[data-cat]');
         if (!btn) return;
-        const selected = btn.dataset.cat;
+        const selected = (btn.dataset.cat || 'all').trim().toLowerCase();
 
-        pills.querySelectorAll('[data-cat]').forEach((b) => b.classList.toggle('is-active', b === btn));
+        pills.querySelectorAll('[data-cat]').forEach((b) => {{
+          const active = b === btn;
+          b.classList.toggle('is-active', active);
+          b.setAttribute('aria-pressed', active ? 'true' : 'false');
+        }});
 
         let visible = 0;
         grid.querySelectorAll('.article-card').forEach((card) => {{
-          const match = selected === 'all' || card.dataset.category === selected;
+          const cardCat = (card.dataset.category || '').trim().toLowerCase();
+          const match = selected === 'all' || cardCat === selected;
           card.hidden = !match;
+          card.classList.toggle('is-hidden', !match);
+          card.style.display = match ? '' : 'none';
           if (match) visible++;
         }});
         if (countEl) {{

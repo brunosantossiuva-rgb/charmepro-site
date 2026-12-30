@@ -255,6 +255,10 @@ a {
   gap: 22px;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 .article-card {
   display: flex;
   flex-direction: column;
@@ -264,6 +268,11 @@ a {
   overflow: hidden;
   box-shadow: var(--shadow-card);
   transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.article-card[hidden],
+.article-card.is-hidden {
+  display: none !important;
 }
 
 .article-card:hover {
