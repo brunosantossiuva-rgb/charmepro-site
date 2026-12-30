@@ -261,18 +261,20 @@ TITLE_TEMPLATES = [
 ]
 
 CTA_LABELS_TOP = [
-    "Ver menor preço no Mercado Livre →",
+    "Ver preço atual no Mercado Livre →",
     "Conferir oferta atual no Mercado Livre →",
-    "Checar disponibilidade e preço →",
+    "Checar preço e disponibilidade →",
 ]
 
 CTA_LABELS_END = [
+    "Ver preço atual no Mercado Livre →",
     "Conferir oferta atual no Mercado Livre →",
     "Checar disponibilidade e menor preço →",
-    "Ver menor preço no Mercado Livre →",
 ]
 
-BLOG_CSS_VERSION = "6"
+BLOG_CSS_VERSION = "7"
+WHATSAPP_CHANNEL_URL = "https://whatsapp.com/channel/0029Vb9vq6RKgsNr20WH4w0s"
+WHATSAPP_BLOG_CTA_URL = f"{WHATSAPP_CHANNEL_URL}?utm_source=blog&utm_medium=cta&utm_campaign=whatsapp_channel"
 
 PRICE_RANGE_SHORTCUTS: list[tuple[str, str]] = [
     ("0-100", "Ofertas até R$ 100"),
@@ -1154,12 +1156,76 @@ def render_top_offer_card(
         </aside>"""
 
 
+def clean_card_display_title(raw_title: str, short_name: str | None = None, max_len: int = 58) -> str:
+    """Limpa ruído cru de marketplace para leitura rápida em cards mobile, preservando nome legível."""
+    base = str(short_name or raw_title or "").strip()
+    base = re.sub(r"[\[\]【】★☆🔥⚡]+", " ", base)
+    base = re.sub(r"\bCelular\s+Smartphone\b", "Smartphone", base, flags=re.IGNORECASE)
+    base = re.sub(r"\s*[|/•]+\s*", " — ", base)
+    base = re.sub(r"\s+", " ", base).strip(" ,;:-—/|+")
+    if len(base) <= max_len:
+        return base
+    cut = base[:max_len].rsplit(" ", 1)[0].rstrip(" ,;:-—/|+")
+    return (cut if len(cut) >= 24 else base[:max_len].rstrip(" ,;:-—/|+") ) + "…"
+
+
+def extract_micro_attrs(article: dict[str, Any]) -> list[str]:
+    """Extrai até 3 micro-atributos objetivos (armazenamento, RAM, voltagem, peso, autonomia) para cards."""
+    prod = article.get("product") if isinstance(article.get("product"), dict) else article
+    title = str(prod.get("title") or article.get("title") or "")
+    attrs: list[str] = []
+    seen: set[str] = set()
+    patterns = (
+        r"\b\d+\s*GB\s*RAM\b",
+        r"\b\d+(?:[.,]\d+)?\s*(?:GB|TB)\b(?!\s*RAM)",
+        r"\b\d+(?:[.,]\d+)?\s*MP\b",
+        r"\b\d{4,5}\s*mAh\b",
+        r"\b\d+\s*[hH]\b",
+        r"\b(?:Bivolt|127\s*V|220\s*V|12\s*V)\b",
+        r"\b\d+(?:[.,]\d+)?\s*(?:W|RMS)\b",
+        r"\b\d+(?:[.,]\d+)?\s*(?:kg|g|L|ml)\b",
+        r"\b(?:5G|4G|NFC|IP\d{2}|ANC|4K)\b",
+    )
+    for pat in patterns:
+        for m in re.findall(pat, title, flags=re.IGNORECASE):
+            token = re.sub(r"\s+", " ", m).strip()
+            low = token.lower()
+            if low not in seen:
+                seen.add(low)
+                attrs.append(token)
+            if len(attrs) >= 3:
+                return attrs
+    if prod.get("freeShipping") and len(attrs) < 3:
+        attrs.append("Frete Grátis")
+    return attrs[:3]
+
+
+def render_whatsapp_channel_box(placement: str = "blog_wa_strip") -> str:
+    """Convite discreto para retenção no Canal Oficial do WhatsApp com UTM padronizada."""
+    return f"""          <aside class="blog-wa-strip" aria-label="Canal oficial CharmePro no WhatsApp">
+            <div class="blog-wa-copy">
+              <span class="blog-wa-kicker">Canal Oficial no WhatsApp • Sem Spam</span>
+              <p>
+                <strong>Ainda pesquisando antes de comprar?</strong> Entre em <strong>“CharmePro — Ofertas e Achadinhos”</strong> para acompanhar quedas reais de preço (Pix e FULL) direto no celular.
+              </p>
+            </div>
+            <a
+              href="{html.escape(WHATSAPP_BLOG_CTA_URL)}"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="btn-blog-wa"
+              data-ga-whatsapp="1"
+              data-ga-placement="{html.escape(placement)}"
+            >Entrar no Canal do WhatsApp →</a>
+          </aside>"""
+
+
 def render_verdict_box(article: dict[str, Any], product: dict[str, Any], month_year: str) -> str:
-    """Renderiza o bloco 'Resumo Rápido / Veredito' (TL;DR para Google e buscas por IA)."""
+    """Renderiza o bloco 'Resumo Rápido / Veredito em 10 segundos' (TL;DR para Google, IAs e mobile)."""
     v = build_verdict_summary(article, product)
-    return f"""        <section class="verdict-box" aria-label="Resumo rápido e veredito">
+    return f"""        <section class="verdict-box" aria-label="Resumo rápido e veredito em 10 segundos">
           <div class="verdict-box-head">
-            <h2 class="verdict-box-title">Resumo Rápido — Veredito CharmePro</h2>
+            <h2 class="verdict-box-title">Resumo Rápido — Veredito em 10 segundos</h2>
             <span class="verdict-box-tag">Atualizado em {html.escape(month_year)}</span>
           </div>
           <dl class="verdict-grid">
@@ -1717,6 +1783,16 @@ def render_ga4_click_tracker(page_type: str) -> str:
             link_url: vitLink.href || '',
             page_type: PAGE_TYPE,
           }});
+          return;
+        }}
+        const waLink = event.target.closest('[data-ga-whatsapp]');
+        if (waLink) {{
+          window.gtag('event', 'daily_list_cta_click', {{
+            placement: waLink.dataset.gaPlacement || 'blog_wa',
+            destination: 'whatsapp_channel',
+            link_url: waLink.href || '',
+            page_type: PAGE_TYPE,
+          }});
         }}
       }});
     }})();
@@ -1740,6 +1816,7 @@ def render_where_to_buy_block(
     dark: bool = False,
     heading_label: str = "Onde comprar",
     cta_label: str | None = None,
+    secondary_label: str = "Ver também na vitrine CharmePro",
 ) -> str:
     price = float(product["price"])
     orig_price = product.get("originalPrice")
@@ -1805,7 +1882,7 @@ def render_where_to_buy_block(
                 class="wtb-secondary-link"
                 data-ga-vitrine-cat="{html.escape(cat_slug)}"
                 data-ga-placement="{html.escape(placement)}_vitrine"
-              >Ver também na vitrine CharmePro</a>
+              >{html.escape(secondary_label)}</a>
             </div>
           </aside>"""
 
@@ -1882,16 +1959,24 @@ def render_article_html(
         for idx, (criterio, prod_val, top_val, diff_val) in enumerate(comp_rows)
     )
 
+    bucket_slug, bucket_label = resolve_price_range_bucket(float(product["price"]))
+    price_bucket_url = build_vitrine_price_url(bucket_slug, f"faixa_{slug}", category_slug=cat_slug)
     wtb_mid = render_where_to_buy_block(product, utm_url, placement="wtb_mid", dark=False, heading_label="Onde comprar")
-    wtb_end = render_where_to_buy_block(product, utm_url, placement="wtb_end", dark=True, heading_label="Onde comprar com segurança")
+    wtb_end = render_where_to_buy_block(
+        product,
+        price_bucket_url,
+        placement="wtb_end",
+        dark=True,
+        heading_label="Onde comprar com segurança",
+        secondary_label=f"Comparar na categoria ({bucket_label}) →",
+    )
+    wa_box_html = render_whatsapp_channel_box("article_end_wa")
 
     faqs = build_subtype_faqs(article, product)
     hub_spec = CATEGORY_HUB_BY_SLUG.get(cat_slug)
     hub_href = f"{hub_spec['hubSlug']}.html" if hub_spec else "/blog/"
     hub_canonical = f"{SITE_URL}/blog/{hub_spec['hubSlug']}.html" if hub_spec else f"{SITE_URL}/blog/"
     comp_spec = COMPARATIVE_BY_CATEGORY.get(cat_slug)
-    bucket_slug, bucket_label = resolve_price_range_bucket(float(product["price"]))
-    price_bucket_url = build_vitrine_price_url(bucket_slug, f"faixa_{slug}", category_slug=cat_slug)
     if comp_spec:
         comp_callout_html = f"""          <div class="comp-callout-box" role="region" aria-label="Comparativo completo e faixa de preço da categoria">
             <p>
@@ -2082,6 +2167,10 @@ def render_article_html(
 {alt_notice_html}
 {top_offer_html}
 
+        <p class="editorial-trust-line">
+          <strong>Curadoria independente (Afiliado ML):</strong> análise objetiva com prós, ponto de atenção real e comparativo direto — preço, frete e estoque variam no Mercado Livre.
+        </p>
+
 {verdict_html}
 
         <div class="specs-strip" aria-label="Destaques técnicos observados">
@@ -2151,6 +2240,8 @@ def render_article_html(
           <div class="faq-list">
 {faqs_html}
           </div>
+
+{wa_box_html}
 
 {wtb_end}
         </div>
@@ -2610,6 +2701,7 @@ def render_comparative_html(
     c1, c2, c3, c4 = comp_spec["tableColumns"]
     table_rows_list: list[str] = []
     wtb_cards_list: list[str] = []
+    comp_verdict_items: list[str] = []
 
     for idx, (prod, role_badge, best_for) in enumerate(resolved_items):
         facts = extract_verified_facts(prod)
@@ -2619,7 +2711,13 @@ def render_comparative_html(
         free_shipping = bool(prod.get("freeShipping"))
         aff_url = str(prod["affiliateUrl"]).strip()
         pid = str(prod["productId"])
-        short_n = clean_short_name(prod["title"], 48)
+        short_n = clean_card_display_title(prod["title"], max_len=44)
+        comp_verdict_items.append(
+            f"""            <div class="verdict-item{' verdict-item--pro' if idx == 0 else ''}">
+              <dt>{html.escape(role_badge)}</dt>
+              <dd><strong>{html.escape(short_n)}</strong> ({html.escape(format_brl(price))}) — {html.escape(best_for)}.</dd>
+            </div>"""
+        )
 
         if cat_slug == "celulares-e-telefones":
             col2 = f"{facts['storage']} / {facts['ram']}" if facts["ram"] != "A confirmar no anúncio" else facts["storage"]
@@ -2740,6 +2838,16 @@ def render_comparative_html(
 
     table_rows_html = "\n".join(table_rows_list)
     wtb_cards_html = "\n".join(wtb_cards_list)
+    comp_verdict_html = f"""        <section class="verdict-box" aria-label="Resumo rápido em 10 segundos">
+          <div class="verdict-box-head">
+            <h2 class="verdict-box-title">Resumo Rápido — Veredito em 10 segundos</h2>
+            <span class="verdict-box-tag">Atualizado em {html.escape(month_year_comp)}</span>
+          </div>
+          <dl class="verdict-grid">
+{chr(10).join(comp_verdict_items)}
+          </dl>
+        </section>"""
+    comp_wa_html = render_whatsapp_channel_box("comparative_wa")
 
     faqs = comp_spec["faqs"]
     faqs_html = "\n".join(
@@ -2894,7 +3002,12 @@ def render_comparative_html(
           </div>
           <h1 class="article-title">{html.escape(h1)}</h1>
           <p class="article-lead">{html.escape(intro)}</p>
+          <p class="editorial-trust-line">
+            <strong>Curadoria independente (Afiliado ML):</strong> modelos reais do catálogo comparados sem inventar ficha técnica — preço e frete variam no Mercado Livre.
+          </p>
         </header>
+
+{comp_verdict_html}
 
         <div class="comp-callout-box" role="region" aria-label="Links do segmento">
           <p>
@@ -2940,6 +3053,8 @@ def render_comparative_html(
           <div class="faq-list">
 {faqs_html}
           </div>
+
+{comp_wa_html}
         </div>
       </article>
 
@@ -3021,20 +3136,30 @@ def render_blog_index(articles: list[dict[str, Any]]) -> str:
                 f'{disc_html}'
                 f'</div>'
             )
+        clean_title = clean_card_display_title(a.get("title", ""), a.get("shortName"), max_len=56)
+        micro_attrs = extract_micro_attrs(a)
+        attrs_html = (
+            '<div class="article-card-attrs" aria-label="Especificações principais">'
+            + "".join(f'<span class="micro-attr">{html.escape(attr)}</span>' for attr in micro_attrs)
+            + "</div>"
+            if micro_attrs
+            else ""
+        )
         cards_html_list.append(
             f"""        <article class="article-card" data-category="{html.escape(a['categorySlug'])}">
-          <a href="{html.escape(a['slug'])}.html" class="article-card-media" aria-label="Ler {html.escape(a['title'])}">
-            <img src="{html.escape(a['image'])}" alt="{html.escape(a['shortName'])} — guia CharmePro" loading="lazy" decoding="async" />
+          <a href="{html.escape(a['slug'])}.html" class="article-card-media" title="{html.escape(a['title'])}" aria-label="Ler {html.escape(a['title'])}">
+            <img src="{html.escape(a['image'])}" alt="" loading="lazy" decoding="async" />
           </a>
           <div class="article-card-body">
             <div class="article-card-top">
               <span class="cat-badge">{html.escape(a['category'])}</span>
               <time datetime="{html.escape(a['publishedAt'])}">{html.escape(format_date_br(a['publishedAt']))}</time>
             </div>
-            <h3><a href="{html.escape(a['slug'])}.html">{html.escape(a['title'])}</a></h3>
+            <h3 title="{html.escape(a['title'])}"><a href="{html.escape(a['slug'])}.html" aria-label="{html.escape(a['title'])}">{html.escape(clean_title)}</a></h3>
             {offer_strip}
+            {attrs_html}
             <p class="article-card-excerpt">{html.escape(a['summary'])}</p>
-            <a href="{html.escape(a['slug'])}.html" class="article-card-link">Ler análise e ver oferta →</a>
+            <a href="{html.escape(a['slug'])}.html" class="article-card-link">Ver veredito e oferta →</a>
           </div>
         </article>"""
         )
@@ -3190,11 +3315,10 @@ def render_blog_index(articles: list[dict[str, Any]]) -> str:
 
   <section class="blog-hero">
     <div class="container">
-      <span class="blog-hero-kicker">Guia Atualizado — {html.escape(month_year_idx)} • Ofertas Verificadas</span>
+      <span class="blog-hero-kicker">Curadoria Independente (Afiliado ML) • Atualizado em {html.escape(month_year_idx)}</span>
       <h1><span>Blog CharmePro</span> — Guias de Compra e Comparativos</h1>
       <p>
-        Vereditos diretos ao ponto, prós e pontos de atenção reais e comparativos com modelos top de linha
-        para decidir com mais segurança.
+        Veredito rápido em 10 segundos, prós e ponto de atenção real e comparativos diretos — com preços e frete conferidos no Mercado Livre.
       </p>
     </div>
   </section>
@@ -3236,6 +3360,8 @@ def render_blog_index(articles: list[dict[str, Any]]) -> str:
 {price_shortcuts_html}
         </div>
       </section>
+
+{render_whatsapp_channel_box("blog_index_wa")}
     </div>
   </main>
 
