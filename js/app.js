@@ -770,7 +770,7 @@
   async function loadCatalog() {
     try {
       els.productsGrid.setAttribute('aria-busy', 'true');
-      const response = await fetch(DATA_URL, { cache: 'no-cache' });
+      const response = await fetch(`${DATA_URL}?t=${Date.now()}`, { cache: 'no-store' });
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}`);
       }
