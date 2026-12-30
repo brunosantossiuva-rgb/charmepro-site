@@ -987,6 +987,7 @@ select {
 .product-card {
   display: flex;
   flex-direction: column;
+  min-width: 0;
   background: var(--bg-card);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
@@ -1120,18 +1121,24 @@ select {
   border-radius: 6px;
 }
 
-/* Título do produto */
+/* Título do produto (1 linha limpa e escaneável; texto completo via title/aria-label) */
 .card-title {
   margin: 0 0 10px;
-  font-size: 0.92rem;
+  font-size: 0.91rem;
   font-weight: 700;
-  line-height: 1.38;
+  line-height: 1.4;
   color: var(--text-dark);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
+  white-space: nowrap;
   overflow: hidden;
-  min-height: 2.55em;
+  text-overflow: ellipsis;
+  min-height: 1.4em;
+}
+
+.card-title a {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .card-title a:hover {
@@ -1779,7 +1786,7 @@ select {
   }
 
   .products-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .card-image-link {

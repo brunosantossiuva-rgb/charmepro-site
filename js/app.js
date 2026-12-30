@@ -109,8 +109,8 @@
     window.gtag('event', eventName, params);
   }
 
-  function formatDisplayTitle(rawTitle, maxLen = 74) {
-    let clean = String(rawTitle || '')
+  function formatDisplayTitle(rawTitle, maxLen = 54) {
+    const clean = String(rawTitle || '')
       .replace(/[\[\]【】★☆🔥⚡]/g, ' ')
       .replace(/\s*[|/•]+\s*/g, ' — ')
       .replace(/\s*,\s*/g, ', ')
@@ -417,7 +417,7 @@
       ? `<span>De</span> <span class="price-original">${formatBRL(item.originalPrice)}</span> <span>por</span> <strong class="price-current">${formatBRL(item.price)}</strong>`
       : `<span>Por</span> <strong class="price-current">${formatBRL(item.price)}</strong>`;
 
-    const displayTitle = formatDisplayTitle(item.title, 74);
+    const displayTitle = formatDisplayTitle(item.title, 54);
     const matchedGuide = GUIDE_BY_PRODUCT_ID.get(String(item.productId));
     const guideLinkHtml = matchedGuide
       ? `<a
@@ -445,11 +445,12 @@
           rel="noopener noreferrer sponsored"
           class="card-image-link"
           data-affiliate-link="1"
+          title="${escapeHtml(item.title)}"
           aria-label="Ver oferta de ${escapeHtml(item.title)} no Mercado Livre"
         >
           <img
             src="${escapeHtml(item.image)}"
-            alt="${escapeHtml(item.title)}"
+            alt=""
             loading="lazy"
             decoding="async"
           />
@@ -462,6 +463,7 @@
             target="_blank"
             rel="noopener noreferrer sponsored"
             data-affiliate-link="1"
+            aria-label="${escapeHtml(item.title)}"
           >
             ${escapeHtml(displayTitle)}
           </a>
