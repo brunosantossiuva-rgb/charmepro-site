@@ -273,6 +273,39 @@ CTA_LABELS_END = [
 
 BLOG_CSS_VERSION = "6"
 
+PRICE_RANGE_SHORTCUTS: list[tuple[str, str]] = [
+    ("0-100", "Ofertas até R$ 100"),
+    ("100-300", "R$ 100 a R$ 300"),
+    ("300-800", "R$ 300 a R$ 800"),
+    ("800+", "Acima de R$ 800"),
+]
+
+
+def resolve_price_range_bucket(price: float) -> tuple[str, str]:
+    val = float(price or 0)
+    if val <= 100:
+        return PRICE_RANGE_SHORTCUTS[0]
+    if val <= 300:
+        return PRICE_RANGE_SHORTCUTS[1]
+    if val <= 800:
+        return PRICE_RANGE_SHORTCUTS[2]
+    return PRICE_RANGE_SHORTCUTS[3]
+
+
+def build_vitrine_price_url(
+    price_range: str,
+    campaign: str,
+    category_slug: str | None = None,
+) -> str:
+    params = []
+    if category_slug:
+        params.append(f"categoria={category_slug}")
+    params.append(f"faixa={price_range}")
+    params.append("utm_source=blog")
+    params.append("utm_medium=seo")
+    params.append(f"utm_campaign={campaign}")
+    return f"{SITE_URL}/?{'&'.join(params)}"
+
 STOPWORDS_TAIL = {
     "e", "de", "da", "do", "das", "dos", "com", "para", "por", "em", "a", "o", "no", "na", "um", "uma",
 }
@@ -1792,7 +1825,9 @@ def render_article_html(
     pub_date = article["publishedAt"]
     mod_date = article.get("updatedAt") or pub_date
     pub_date_br = format_date_br(pub_date)
-    month_year = format_month_year_br(mod_date)
+    current_dt = now_brasilia()
+    month_year = format_month_year_br(current_dt)
+    current_year = current_dt.year
     cover_img = article["image"]
     alt_text = f"{article['shortName']} — guia informativo de compra CharmePro na categoria {cat_name}"
 
@@ -1850,14 +1885,23 @@ def render_article_html(
     hub_href = f"{hub_spec['hubSlug']}.html" if hub_spec else "/blog/"
     hub_canonical = f"{SITE_URL}/blog/{hub_spec['hubSlug']}.html" if hub_spec else f"{SITE_URL}/blog/"
     comp_spec = COMPARATIVE_BY_CATEGORY.get(cat_slug)
-    comp_callout_html = ""
+    bucket_slug, bucket_label = resolve_price_range_bucket(float(product["price"]))
+    price_bucket_url = build_vitrine_price_url(bucket_slug, f"faixa_{slug}", category_slug=cat_slug)
     if comp_spec:
-        comp_callout_html = f"""          <div class="comp-callout-box" role="region" aria-label="Comparativo completo da categoria">
+        comp_callout_html = f"""          <div class="comp-callout-box" role="region" aria-label="Comparativo completo e faixa de preço da categoria">
             <p>
-              <strong>Quer comparar outros modelos reais de {html.escape(cat_name)}?</strong>
-              Veja nosso comparativo lado a lado com preços e avaliações atualizadas do catálogo.
+              <strong>Comparativo direto (X vs Y) em {html.escape(cat_name)}:</strong>
+              {html.escape(comp_spec['title'])}. Ou explore <a href="{html.escape(price_bucket_url)}" data-ga-vitrine-cat="{html.escape(cat_slug)}" data-ga-placement="article_price_bucket">{html.escape(bucket_label)} na vitrine</a>.
             </p>
             <a class="comp-callout-link" href="{html.escape(comp_spec['slug'])}.html">Ver comparativo completo →</a>
+          </div>"""
+    else:
+        comp_callout_html = f"""          <div class="comp-callout-box" role="region" aria-label="Explorar categoria e faixa de preço">
+            <p>
+              <strong>Quer comparar outras opções de {html.escape(cat_name)} nesta faixa?</strong>
+              Veja o <a href="{html.escape(hub_href)}">hub completo de {html.escape(cat_name)}</a> ou filtre diretamente por preço na vitrine.
+            </p>
+            <a class="comp-callout-link" href="{html.escape(price_bucket_url)}" data-ga-vitrine-cat="{html.escape(cat_slug)}" data-ga-placement="article_price_bucket">Ver {html.escape(bucket_label)} →</a>
           </div>"""
     faqs_html = "\n".join(
         f"""        <div class="faq-item">
@@ -2131,7 +2175,7 @@ def render_article_html(
         </div>
       </div>
       <div class="blog-footer-bottom">
-        CharmePro • Blog Editorial e Guias de Compra © 2026
+        CharmePro • Blog Editorial e Guias de Compra © {current_year}
       </div>
     </div>
   </footer>
@@ -2152,12 +2196,19 @@ def render_category_hub_html(
     cat_slug = hub_spec["categorySlug"]
     cat_name = hub_spec["category"]
     hub_slug = hub_spec["hubSlug"]
-    title = hub_spec["title"]
+    current_dt = now_brasilia()
+    month_year_hub = format_month_year_br(current_dt)
+    current_year = current_dt.year
+    title = f"{hub_spec['title']} ({month_year_hub})"
     h1 = hub_spec["h1"]
-    description = hub_spec["description"]
+    description = smart_truncate(f"{hub_spec['description']} Guia atualizado em {month_year_hub}.", 158)
     canonical_url = f"{SITE_URL}/blog/{hub_slug}.html"
     vitrine_url = f"{SITE_URL}/?categoria={cat_slug}&utm_source=blog&utm_medium=seo&utm_campaign=hub_{hub_slug}"
     editorial = CATEGORY_EDITORIAL.get(cat_slug, CATEGORY_EDITORIAL["eletronicos-audio-e-video"])
+    hub_price_pills_html = "".join(
+        f'<a class="blog-filter-btn" href="{html.escape(build_vitrine_price_url(rng, f"hub_faixa_{cat_slug}", category_slug=cat_slug))}" data-ga-vitrine-cat="{html.escape(cat_slug)}" data-ga-placement="hub_price_shortcut">{html.escape(lbl)}</a>'
+        for rng, lbl in PRICE_RANGE_SHORTCUTS
+    )
 
     cat_articles = sorted(
         [a for a in all_articles if a.get("categorySlug") == cat_slug],
@@ -2450,7 +2501,10 @@ def render_category_hub_html(
       <aside class="hub-vitrine-banner" aria-label="Explorar categoria completa na vitrine">
         <div>
           <h2>Ver todas as ofertas de {html.escape(cat_name)}</h2>
-          <p>Filtre por menor preço, maior desconto ou mais populares diretamente na vitrine completa da CharmePro.</p>
+          <p>Filtre por menor preço, maior desconto ou faixa de preço diretamente na vitrine completa da CharmePro.</p>
+          <div class="blog-filter-pills" style="justify-content: flex-start; margin-top: 12px;">
+            {hub_price_pills_html}
+          </div>
         </div>
         <a
           href="{html.escape(vitrine_url)}"
@@ -2488,7 +2542,7 @@ def render_category_hub_html(
         </div>
       </div>
       <div class="blog-footer-bottom">
-        CharmePro • Blog Editorial e Guias de Compra © 2026
+        CharmePro • Blog Editorial e Guias de Compra © {current_year}
       </div>
     </div>
   </footer>
@@ -2513,9 +2567,12 @@ def render_comparative_html(
     hub_slug = comp_spec["hubSlug"]
     article_slug = comp_spec["articleSlug"]
     article_anchor_title = comp_spec["articleAnchorTitle"]
-    title = comp_spec["title"]
+    current_dt = now_brasilia()
+    month_year_comp = format_month_year_br(current_dt)
+    current_year = current_dt.year
+    title = f"{comp_spec['title']} ({month_year_comp})"
     h1 = comp_spec["h1"]
-    description = comp_spec["description"]
+    description = smart_truncate(f"{comp_spec['description']} Atualizado em {month_year_comp}.", 158)
     intro = comp_spec["intro"]
     canonical_url = f"{SITE_URL}/blog/{slug}.html"
     hub_canonical = f"{SITE_URL}/blog/{hub_slug}.html"
@@ -2910,7 +2967,7 @@ def render_comparative_html(
         </div>
       </div>
       <div class="blog-footer-bottom">
-        CharmePro • Blog Editorial e Guias de Compra © 2026
+        CharmePro • Blog Editorial e Guias de Compra © {current_year}
       </div>
     </div>
   </footer>
@@ -2979,8 +3036,9 @@ def render_blog_index(articles: list[dict[str, Any]]) -> str:
 
     cards_html = "\n".join(cards_html_list)
     canonical_url = f"{SITE_URL}/blog/"
-    latest_date = ordered[0].get("updatedAt") or ordered[0].get("publishedAt") if ordered else None
-    month_year_idx = format_month_year_br(latest_date)
+    current_dt = now_brasilia()
+    month_year_idx = format_month_year_br(current_dt)
+    current_year = current_dt.year
 
     ld_blog = {
         "@context": "https://schema.org",
@@ -3026,7 +3084,7 @@ def render_blog_index(articles: list[dict[str, Any]]) -> str:
     comparatives_html = "\n".join(
         f"""          <div class="category-hub-card">
             <a class="category-hub-main-link" href="{html.escape(c['slug'])}.html">
-              <span>{html.escape(c['h1'])}</span>
+              <span>{html.escape(c['title'])}</span>
               <span aria-hidden="true">Comparar →</span>
             </a>
             <a
@@ -3035,6 +3093,16 @@ def render_blog_index(articles: list[dict[str, Any]]) -> str:
             >Hub: {html.escape(c['category'])}</a>
           </div>"""
         for c in COMPARATIVE_GUIDE_SPECS
+    )
+
+    price_shortcuts_html = "\n".join(
+        f"""          <a
+            class="blog-filter-btn"
+            href="{html.escape(build_vitrine_price_url(rng, f'blog_faixa_{rng}'))}"
+            data-ga-vitrine-cat="faixa_{html.escape(rng)}"
+            data-ga-placement="blog_index_price_shortcut"
+          >{html.escape(lbl)} →</a>"""
+        for rng, lbl in PRICE_RANGE_SHORTCUTS
     )
 
     hubs_html = "\n".join(
@@ -3140,19 +3208,22 @@ def render_blog_index(articles: list[dict[str, Any]]) -> str:
 {cards_html}
       </section>
 
-      <section class="comparatives-strip-section" aria-label="Comparativos lado a lado">
-        <h2>Comparativos lado a lado</h2>
-        <p>Compare os modelos mais vendidos de cada categoria com preços reais, prós e link direto para a oferta:</p>
+      <section class="comparatives-strip-section" aria-label="Comparativos diretos lado a lado">
+        <h2>Comparativos diretos (X vs Y)</h2>
+        <p>Compare lado a lado os modelos mais buscados de cada categoria com preços reais, prós e link direto para a oferta:</p>
         <div class="category-hubs-grid">
 {comparatives_html}
         </div>
       </section>
 
-      <section class="category-hubs-section" aria-label="Hubs editoriais por categoria">
-        <h2>Guias e hubs por categoria</h2>
-        <p>Acesse páginas completas por segmento com guias de compra, critérios técnicos e acesso direto à vitrine filtrada:</p>
+      <section class="category-hubs-section" aria-label="Hubs editoriais por categoria e faixas de preço">
+        <h2>Guias por categoria e faixas de preço</h2>
+        <p>Acesse páginas completas por segmento ou abra diretamente a vitrine filtrada pela faixa de preço desejada:</p>
         <div class="category-hubs-grid">
 {hubs_html}
+        </div>
+        <div class="blog-filter-pills" style="margin-top: 18px;" aria-label="Atalhos por faixa de preço na vitrine">
+{price_shortcuts_html}
         </div>
       </section>
     </div>
@@ -3175,7 +3246,7 @@ def render_blog_index(articles: list[dict[str, Any]]) -> str:
         </div>
       </div>
       <div class="blog-footer-bottom">
-        CharmePro • Blog Editorial e Guias de Compra © 2026
+        CharmePro • Blog Editorial e Guias de Compra © {current_year}
       </div>
     </div>
   </footer>

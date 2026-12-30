@@ -3,8 +3,51 @@
 
   const DATA_URL = 'produtos.json';
   const BLOG_ARTICLES_URL = 'blog/artigos.json';
+  const SITE_ORIGIN = 'https://charmepro.com.br';
   const WHATSAPP_CHANNEL_URL = ''; // Cole aqui o link https://whatsapp.com/channel/... quando desejar ativar o botão direto
   const ITEMS_PER_PAGE = 12;
+
+  const SOCIAL_UTM_PRESETS = {
+    whatsapp: { source: 'whatsapp', medium: 'canal_ofertas', campaign: 'selecao_diaria' },
+    instagram_reels: { source: 'instagram', medium: 'reels', campaign: 'achados_diarios' },
+    youtube_shorts: { source: 'youtube', medium: 'shorts', campaign: 'achados_diarios' },
+    tiktok: { source: 'tiktok', medium: 'video_curto', campaign: 'achados_diarios' },
+    home_blog_card: { source: 'home', medium: 'vitrine_card', campaign: 'guia_produto' },
+    home_blog_bridge: { source: 'home', medium: 'ponte_categoria', campaign: 'hub_comparativo' },
+    home_daily_blog: { source: 'home', medium: 'cta_lista_diaria', campaign: 'captura_leve' },
+    home_daily_whatsapp: { source: 'home', medium: 'cta_canal_whatsapp', campaign: 'captura_leve' },
+  };
+
+  function buildUtmUrl(baseUrl, { source, medium, campaign, extraParams = {} } = {}) {
+    const isAbsolute = /^https?:\/\//i.test(String(baseUrl || ''));
+    const urlObj = new URL(baseUrl, SITE_ORIGIN);
+    Object.entries(extraParams).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && String(v).trim() !== '') {
+        urlObj.searchParams.set(k, String(v));
+      }
+    });
+    if (source) urlObj.searchParams.set('utm_source', source);
+    if (medium) urlObj.searchParams.set('utm_medium', medium);
+    if (campaign) urlObj.searchParams.set('utm_campaign', campaign);
+    return isAbsolute ? urlObj.toString() : `${urlObj.pathname}${urlObj.search}${urlObj.hash}`;
+  }
+
+  window.CharmeProUtm = {
+    presets: SOCIAL_UTM_PRESETS,
+    buildUrl: buildUtmUrl,
+    buildShareLink(channelKey, { category = '', priceRange = '', campaign = '' } = {}) {
+      const preset = SOCIAL_UTM_PRESETS[channelKey] || SOCIAL_UTM_PRESETS.whatsapp;
+      const extraParams = {};
+      if (category && category !== 'all') extraParams.categoria = category;
+      if (priceRange && priceRange !== 'all') extraParams.faixa = priceRange;
+      return buildUtmUrl(`${SITE_ORIGIN}/`, {
+        source: preset.source,
+        medium: preset.medium,
+        campaign: campaign || preset.campaign,
+        extraParams,
+      });
+    },
+  };
 
   let CATEGORIES = [];
   let PRODUCTS = [];
@@ -204,13 +247,27 @@
     return bestScore > 0 ? bestSlug : null;
   }
 
-  function syncCategoryUrlParam(categorySlug) {
+  function resolvePriceRangeFromParam(rawParam) {
+    const cleaned = normalizeText(rawParam).replace(/\s+/g, '');
+    if (!cleaned || cleaned === 'all' || cleaned === 'todos') return null;
+    if (PRICE_RANGES[cleaned]) return cleaned;
+    if (cleaned === 'ate-100' || cleaned === 'ate100') return '0-100';
+    if (cleaned === 'acima-800' || cleaned === 'acima800' || cleaned === '800') return '800+';
+    return null;
+  }
+
+  function syncCategoryUrlParam(categorySlug, priceRange = state.priceRange) {
     try {
       const url = new URL(window.location.href);
       if (categorySlug && categorySlug !== 'all') {
         url.searchParams.set('categoria', categorySlug);
       } else {
         url.searchParams.delete('categoria');
+      }
+      if (priceRange && priceRange !== 'all' && PRICE_RANGES[priceRange]) {
+        url.searchParams.set('faixa', priceRange);
+      } else {
+        url.searchParams.delete('faixa');
       }
       window.history.replaceState({}, '', url.pathname + url.search + url.hash);
     } catch (_) {
@@ -221,16 +278,31 @@
   function applyCategoryFromUrl() {
     const params = new URLSearchParams(window.location.search);
     const rawCat = params.get('categoria') || params.get('category') || params.get('cat');
-    if (!rawCat) return false;
+    const rawPrice = params.get('faixa') || params.get('preco') || params.get('price');
+    let applied = false;
 
-    const matchedSlug = resolveCategoryFromParam(rawCat);
-    if (!matchedSlug) return false;
+    if (rawCat) {
+      const matchedSlug = resolveCategoryFromParam(rawCat);
+      if (matchedSlug) {
+        state.category = matchedSlug;
+        state.page = 1;
+        state.showAll = false;
+        setActiveNav('categorias');
+        applied = true;
+      }
+    }
 
-    state.category = matchedSlug;
-    state.page = 1;
-    state.showAll = false;
-    setActiveNav('categorias');
-    return true;
+    if (rawPrice) {
+      const matchedRange = resolvePriceRangeFromParam(rawPrice);
+      if (matchedRange) {
+        state.priceRange = matchedRange;
+        state.page = 1;
+        state.showAll = false;
+        applied = true;
+      }
+    }
+
+    return applied;
   }
 
   function escapeHtml(str) {
@@ -419,9 +491,16 @@
 
     const displayTitle = formatDisplayTitle(item.title, 54);
     const matchedGuide = GUIDE_BY_PRODUCT_ID.get(String(item.productId));
+    const guideHref = matchedGuide
+      ? buildUtmUrl(matchedGuide.url, {
+          source: SOCIAL_UTM_PRESETS.home_blog_card.source,
+          medium: SOCIAL_UTM_PRESETS.home_blog_card.medium,
+          campaign: matchedGuide.slug,
+        })
+      : '';
     const guideLinkHtml = matchedGuide
       ? `<a
-           href="${escapeHtml(matchedGuide.url)}?utm_source=home&amp;utm_medium=vitrine_card&amp;utm_campaign=${escapeHtml(matchedGuide.slug)}"
+           href="${escapeHtml(guideHref)}"
            class="card-guide-link"
            data-guide-link="1"
            data-bridge-type="product_guide"
@@ -591,13 +670,22 @@
     if (els.categoryBlogBridge) {
       const bridge = selectedCat ? CATEGORY_BLOG_BRIDGE[selectedCat.slug] : null;
       if (bridge) {
-        const utm = `utm_source=home&utm_medium=ponte_categoria&utm_campaign=${encodeURIComponent(selectedCat.slug)}`;
+        const hubHref = buildUtmUrl(bridge.hub, {
+          source: SOCIAL_UTM_PRESETS.home_blog_bridge.source,
+          medium: SOCIAL_UTM_PRESETS.home_blog_bridge.medium,
+          campaign: selectedCat.slug,
+        });
         const links = [
-          `<a class="bridge-link" href="${escapeHtml(bridge.hub)}?${utm}" data-bridge-type="category_hub" data-category="${escapeHtml(selectedCat.slug)}">${escapeHtml(bridge.hubLabel)} →</a>`,
+          `<a class="bridge-link" href="${escapeHtml(hubHref)}" data-bridge-type="category_hub" data-category="${escapeHtml(selectedCat.slug)}">${escapeHtml(bridge.hubLabel)} →</a>`,
         ];
         if (bridge.comp) {
+          const compHref = buildUtmUrl(bridge.comp, {
+            source: SOCIAL_UTM_PRESETS.home_blog_bridge.source,
+            medium: SOCIAL_UTM_PRESETS.home_blog_bridge.medium,
+            campaign: selectedCat.slug,
+          });
           links.push(
-            `<a class="bridge-link" href="${escapeHtml(bridge.comp)}?${utm}" data-bridge-type="category_comparative" data-category="${escapeHtml(selectedCat.slug)}">${escapeHtml(bridge.compLabel)} →</a>`
+            `<a class="bridge-link" href="${escapeHtml(compHref)}" data-bridge-type="category_comparative" data-category="${escapeHtml(selectedCat.slug)}">${escapeHtml(bridge.compLabel)} →</a>`
           );
         }
         els.categoryBlogBridge.innerHTML = `
@@ -806,10 +894,9 @@
     }
   }
 
-  // Se houver link configurado do Canal WhatsApp, ativa botão direto com UTM
+  // Se houver link configurado do Canal WhatsApp, ativa botão direto com UTM padronizada
   if (WHATSAPP_CHANNEL_URL && els.dailyListPrimaryCta) {
-    const sep = WHATSAPP_CHANNEL_URL.includes('?') ? '&' : '?';
-    els.dailyListPrimaryCta.href = `${WHATSAPP_CHANNEL_URL}${sep}utm_source=home&utm_medium=cta_canal_whatsapp&utm_campaign=captura_leve`;
+    els.dailyListPrimaryCta.href = buildUtmUrl(WHATSAPP_CHANNEL_URL, SOCIAL_UTM_PRESETS.home_daily_whatsapp);
     els.dailyListPrimaryCta.target = '_blank';
     els.dailyListPrimaryCta.rel = 'noopener noreferrer';
     els.dailyListPrimaryCta.textContent = 'Entrar no Canal do WhatsApp →';
@@ -862,6 +949,7 @@
       state.priceRange = btn.dataset.priceRange || 'all';
       state.page = 1;
       state.showAll = false;
+      syncCategoryUrlParam(state.category, state.priceRange);
       trackGaEvent('price_filter_click', {
         price_range: state.priceRange,
         category: state.category,
