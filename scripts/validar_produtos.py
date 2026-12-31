@@ -119,6 +119,15 @@ def validate_catalog_data(data: Any) -> dict[str, Any]:
         if not IMAGE_URL_RE.match(img):
             errors.append(f"Imagem inválida em {pid}: {img!r}")
 
+        extra_imgs = p.get("images")
+        if extra_imgs is not None:
+            if not isinstance(extra_imgs, list) or len(extra_imgs) == 0:
+                errors.append(f"Campo 'images' deve ser uma lista não vazia em {pid}.")
+            else:
+                for g_idx, g_url in enumerate(extra_imgs, start=1):
+                    if not IMAGE_URL_RE.match(str(g_url or "").strip()):
+                        errors.append(f"Imagem de galeria #{g_idx} inválida em {pid}: {g_url!r}")
+
         try:
             price = float(p.get("price"))
         except (TypeError, ValueError):

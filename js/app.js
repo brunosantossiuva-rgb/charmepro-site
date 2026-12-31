@@ -600,6 +600,25 @@
     ).join('');
   }
 
+  function getProductGalleryImages(item) {
+    const list = [];
+    const seen = new Set();
+    const pushImg = (url) => {
+      const clean = String(url || '').trim();
+      if (!clean || !/^https:\/\/http2\.mlstatic\.com\//.test(clean)) return;
+      const mlIdMatch = clean.match(/\d+-ML[A-Z]\d+_\d+/i);
+      const dedupKey = mlIdMatch ? mlIdMatch[0].toLowerCase() : clean;
+      if (seen.has(dedupKey)) return;
+      seen.add(dedupKey);
+      list.push(clean);
+    };
+    if (Array.isArray(item?.images)) {
+      item.images.forEach(pushImg);
+    }
+    pushImg(item?.image);
+    return list;
+  }
+
   // Renderização de um card de produto
   function buildProductCard(item) {
     const catMeta = CATEGORY_MAP.get(item.categorySlug) || {
@@ -658,6 +677,35 @@
          >Ver análise no Blog →</a>`
       : '';
 
+    const galleryImages = getProductGalleryImages(item);
+    const hasGallery = galleryImages.length > 1;
+    const galleryControlsHtml = hasGallery
+      ? `
+          <button type="button" class="card-img-nav card-img-prev" data-img-step="-1" aria-label="Foto anterior de ${escapeHtml(displayTitle)}">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"></polyline></svg>
+          </button>
+          <button type="button" class="card-img-nav card-img-next" data-img-step="1" aria-label="Próxima foto de ${escapeHtml(displayTitle)}">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"></polyline></svg>
+          </button>
+          <span class="card-img-counter" aria-hidden="true">1/${galleryImages.length}</span>
+          <div class="card-img-dots" role="tablist" aria-label="Fotos do produto">
+            ${galleryImages
+              .map(
+                (_, idx) => `
+              <button
+                type="button"
+                class="card-img-dot ${idx === 0 ? 'is-active' : ''}"
+                role="tab"
+                aria-selected="${idx === 0 ? 'true' : 'false'}"
+                aria-label="Ver foto ${idx + 1} de ${galleryImages.length}"
+                data-img-dot="${idx}"
+              ></button>`
+              )
+              .join('')}
+          </div>
+        `
+      : '';
+
     return `
       <article class="product-card ${item.featured ? 'is-featured-cat' : ''}" data-product-id="${escapeHtml(item.productId)}">
         <div class="card-top">
@@ -667,23 +715,27 @@
           ${ratingHtml}
         </div>
 
-        <a
-          href="${escapeHtml(item.affiliateUrl)}"
-          target="_blank"
-          rel="noopener noreferrer sponsored"
-          class="card-image-link"
-          data-affiliate-link="1"
-          title="${escapeHtml(item.title)}"
-          aria-label="Ver oferta de ${escapeHtml(item.title)} no Mercado Livre"
-        >
-          <img
-            src="${escapeHtml(item.image)}"
-            alt=""
-            loading="lazy"
-            decoding="async"
-          />
+        <div class="card-media ${hasGallery ? 'card-media--gallery' : ''}" data-img-index="0">
+          <a
+            href="${escapeHtml(item.affiliateUrl)}"
+            target="_blank"
+            rel="noopener noreferrer sponsored"
+            class="card-image-link"
+            data-affiliate-link="1"
+            title="${escapeHtml(item.title)}"
+            aria-label="Ver oferta de ${escapeHtml(item.title)} no Mercado Livre"
+          >
+            <img
+              src="${escapeHtml(galleryImages[0] || item.image)}"
+              alt=""
+              loading="lazy"
+              decoding="async"
+              class="card-main-img"
+            />
+          </a>
           <span class="rank-chip">#${item.rank} Mais Vendido</span>
-        </a>
+          ${galleryControlsHtml}
+        </div>
 
         <h3 class="card-title" title="${escapeHtml(item.title)}">
           <a
@@ -961,10 +1013,91 @@
     render();
   }
 
+  function setCardGalleryImage(mediaEl, nextIndex) {
+    if (!mediaEl) return;
+    const card = mediaEl.closest('.product-card');
+    if (!card) return;
+    const pid = card.dataset.productId || '';
+    const item = PRODUCTS.find((p) => String(p.productId) === pid);
+    if (!item) return;
+    const imgs = getProductGalleryImages(item);
+    if (imgs.length <= 1) return;
+
+    const total = imgs.length;
+    const targetIdx = ((nextIndex % total) + total) % total;
+    mediaEl.dataset.imgIndex = String(targetIdx);
+
+    const imgEl = mediaEl.querySelector('.card-main-img');
+    if (imgEl && imgEl.src !== imgs[targetIdx]) {
+      imgEl.classList.add('is-fading');
+      imgEl.src = imgs[targetIdx];
+      window.setTimeout(() => imgEl.classList.remove('is-fading'), 130);
+    }
+
+    const counterEl = mediaEl.querySelector('.card-img-counter');
+    if (counterEl) {
+      counterEl.textContent = `${targetIdx + 1}/${total}`;
+    }
+
+    mediaEl.querySelectorAll('.card-img-dot').forEach((dot, idx) => {
+      const active = idx === targetIdx;
+      dot.classList.toggle('is-active', active);
+      dot.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+
+    const preload = new Image();
+    preload.src = imgs[(targetIdx + 1) % total];
+  }
+
   // Rastreamento limpo e sem duplicação de eventos GA4 (G-5V9TD7VLM9)
   if (!window.__charmeproVitrineGaBound) {
     window.__charmeproVitrineGaBound = true;
+
+    let cardSwipeStartX = 0;
+    let cardSwipeMedia = null;
+    els.productsGrid.addEventListener('touchstart', (event) => {
+      const media = event.target.closest('.card-media--gallery');
+      if (!media || !event.touches || !event.touches[0]) return;
+      cardSwipeMedia = media;
+      cardSwipeStartX = event.touches[0].clientX;
+    }, { passive: true });
+
+    els.productsGrid.addEventListener('touchend', (event) => {
+      if (!cardSwipeMedia || !event.changedTouches || !event.changedTouches[0]) return;
+      const dx = event.changedTouches[0].clientX - cardSwipeStartX;
+      const curIdx = Number(cardSwipeMedia.dataset.imgIndex || 0);
+      if (dx < -35) {
+        setCardGalleryImage(cardSwipeMedia, curIdx + 1);
+      } else if (dx > 35) {
+        setCardGalleryImage(cardSwipeMedia, curIdx - 1);
+      }
+      cardSwipeMedia = null;
+    }, { passive: true });
+
     els.productsGrid.addEventListener('click', (event) => {
+      const stepBtn = event.target.closest('[data-img-step]');
+      if (stepBtn) {
+        event.preventDefault();
+        event.stopPropagation();
+        const media = stepBtn.closest('.card-media--gallery');
+        if (media) {
+          const curIdx = Number(media.dataset.imgIndex || 0);
+          setCardGalleryImage(media, curIdx + Number(stepBtn.dataset.imgStep || 1));
+        }
+        return;
+      }
+
+      const dotBtn = event.target.closest('[data-img-dot]');
+      if (dotBtn) {
+        event.preventDefault();
+        event.stopPropagation();
+        const media = dotBtn.closest('.card-media--gallery');
+        if (media) {
+          setCardGalleryImage(media, Number(dotBtn.dataset.imgDot || 0));
+        }
+        return;
+      }
+
       const guideLink = event.target.closest('a[data-guide-link="1"]');
       if (guideLink) {
         trackGaEvent('home_blog_bridge_click', {
