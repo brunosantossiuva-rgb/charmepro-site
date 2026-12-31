@@ -272,6 +272,57 @@ def check_catalog_and_ga4(
     return True, f"produtos.json OK e GA4 único em {len(pages_to_check)} páginas", details
 
 
+def check_editorial_hygiene(
+    articles_db: dict[str, Any],
+    home_path: Path,
+    blog_dir: Path,
+) -> tuple[bool, str, list[str]]:
+    """Blindagem contra regressões de marca, resumos genéricos, concordância e vírgulas coladas."""
+    fixed_slugs = {
+        str(a.get("slug"))
+        for a in (articles_db.get("articles") or [])
+        if isinstance(a, dict) and a.get("fixed") is True
+    }
+    forbidden_terms = (
+        "Curadoria Oficial",
+        "Afiliado Autorizado",
+        "Análise prática de ",
+        "— guia CharmePro",
+        "para quem o Creatina",
+        "H02D,Modo",
+        "Macias,Microfone",
+    )
+    glued_comma_re = re.compile(r"[A-Za-z0-9À-ÿ],[A-ZÀ-Ý][a-zà-ÿ]{2,}")
+
+    pages = [home_path] + [
+        p for p in sorted(blog_dir.glob("*.html")) if p.stem not in fixed_slugs
+    ]
+    issues: list[str] = []
+    for p in pages:
+        if not p.exists():
+            continue
+        raw = p.read_text(encoding="utf-8")
+        low = raw.lower()
+        rel = p.relative_to(ROOT_DIR).as_posix()
+        for term in forbidden_terms:
+            if term.lower() in low:
+                issues.append(f"`{rel}` contém termo bloqueado: `{term}`")
+        # Remove scripts/styles antes de checar vírgulas coladas no texto editorial
+        no_code = re.sub(r"<(script|style)\b[^>]*>.*?</\1>", " ", raw, flags=re.I | re.S)
+        no_tags = re.sub(r"<[^>]+>", " ", no_code)
+        glued = sorted(set(glued_comma_re.findall(no_tags)))
+        if glued:
+            issues.append(f"`{rel}` contém vírgula sem espaço: {', '.join(glued[:5])}")
+
+    if issues:
+        return False, f"{len(issues)} regressão(ões) editorial(is) detectada(s)", issues
+    return (
+        True,
+        f"0 regressões de marca, copy ou pontuação em {len(pages)} páginas",
+        [f"Verificadas {len(pages)} páginas (home + blog não fixo): 0 termos bloqueados e 0 vírgulas coladas."],
+    )
+
+
 def run_audit(
     root_dir: Path = ROOT_DIR,
     update_baseline: bool = False,
@@ -283,6 +334,7 @@ def run_audit(
         ("Artigos fixos vs. baseline", check_fixed_baseline(articles_db, blog_dir, blog_dir / "fixed_baseline.json", update_baseline)),
         ("Sitemap, 6 hubs, 3 comparativos e links internos", check_sitemap_and_pages(root_dir, blog_dir, root_dir / "sitemap.xml")),
         ("Integridade de produtos.json e GA4", check_catalog_and_ga4(root_dir / "produtos.json", root_dir / "index.html", blog_dir)),
+        ("Higiene editorial e blindagem contra regressão", check_editorial_hygiene(articles_db, root_dir / "index.html", blog_dir)),
     ]
 
     all_ok = all(ok for _, (ok, _, _) in checks)

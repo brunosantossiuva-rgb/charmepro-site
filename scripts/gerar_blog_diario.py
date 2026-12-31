@@ -416,7 +416,13 @@ def clean_short_name(title: str, max_len: int = 50) -> str:
     text = sanitize_title_punctuation(title)
     if len(text) > max_len:
         cut = text[:max_len].rsplit(" ", 1)[0].rstrip(" ,;:-—/|+")
-        text = cut if len(cut) >= 22 else text[:max_len].rstrip(" ,;:-—/|+")
+        cand = cut if len(cut) >= 22 else text[:max_len].rstrip(" ,;:-—/|+")
+        rem = text[len(cand):].lstrip(" ,;:-—/|+")
+        for tail_token in ("RAM", "50MP", "Pura", "Sabor", "250g", "3D", "5", "1kg", "300g"):
+            if re.match(rf"^{re.escape(tail_token)}(?:\b|$)", rem, flags=re.IGNORECASE) and len(cand) + 1 + len(tail_token) <= max_len + 6:
+                cand = f"{cand} {rem[:len(tail_token)]}"
+                rem = rem[len(tail_token):].lstrip(" ,;:-—/|+")
+        text = cand
     text = re.sub(r"\s+-\s*$", "", text).strip(" ,;:-—/|+")
     words = text.split(" ")
     while len(words) > 3 and words[-1].lower().strip(" ,;:-—/|+") in STOPWORDS_TAIL:
@@ -2148,7 +2154,7 @@ def render_article_html(
         orig_name = article.get("replacedTitle") or "o modelo anteriormente pesquisado"
         alt_notice_html = f"""        <div class="alternative-notice" role="note">
           <strong>Alternativa equivalente disponível:</strong> {html.escape(orig_name)} não está ativo no catálogo no momento.
-          Selecionamos o <strong>{html.escape(article['shortName'])}</strong> como alternativa equivalente na mesma categoria ({html.escape(cat_name)}).
+          Selecionamos <strong>{html.escape(article['shortName'])}</strong> como alternativa equivalente na mesma categoria ({html.escape(cat_name)}).
         </div>"""
 
     pros = list(editorial["pros_base"])
