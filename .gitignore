@@ -15,6 +15,7 @@ service-account*.json
 Thumbs.db
 desktop.ini
 postados_hoje.json
+historico_postados.json
 .whatsapp-profile/
 __pycache__/
 *.pyc

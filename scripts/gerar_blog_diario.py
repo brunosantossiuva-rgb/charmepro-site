@@ -2107,6 +2107,16 @@ def render_article_html(
     related_articles: list[dict[str, Any]],
     valid_category_slugs: set[str] | None = None,
 ) -> str:
+    article = {
+        **article,
+        "title": sanitize_title_punctuation(article.get("title", "")),
+        "shortName": sanitize_title_punctuation(article.get("shortName", "")),
+        "description": sanitize_title_punctuation(article.get("description", "")),
+    }
+    product = {
+        **product,
+        "title": sanitize_title_punctuation(product.get("title", "")),
+    }
     slug = article["slug"]
     cat_slug = article["categorySlug"]
     cat_name = article["category"]
@@ -2239,7 +2249,7 @@ def render_article_html(
                 f"""        <a class="related-card" href="{html.escape(rel['slug'])}.html">
           {same_tag}
           <span>{html.escape(rel['category'])} • {html.escape(format_date_br(rel['publishedAt']))}</span>
-          <strong>{html.escape(rel['title'])}</strong>
+          <strong>{html.escape(sanitize_title_punctuation(rel['title']))}</strong>
         </a>"""
             )
         cards = "\n".join(card_items)
