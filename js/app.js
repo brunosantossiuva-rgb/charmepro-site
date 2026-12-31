@@ -205,7 +205,7 @@
       [/at[ée]\s*2\s*toneladas/i, 'Até 2 Toneladas'],
       [/imperme[áa]vel|prote[çc][ãa]o\s*solar\s*uv|com\s*uv/i, 'Proteção UV'],
       [/cabo\s*blindado/i, 'Cabo Blindado'],
-      [/high\s*speed/i, 'High Speed 1kg'],
+      [/filamento.*high\s*speed|high\s*speed.*1\s*kg/i, 'High Speed 1kg'],
       [/cat6/i, 'Cat6 Giga 30m'],
       [/modo\s*sem\s*fio\s*e\s*p2/i, 'Sem Fio + Cabo P2'],
       [/estojo\s*2-em-1/i, 'Estojo 2 em 1'],
@@ -682,10 +682,10 @@
     const galleryControlsHtml = hasGallery
       ? `
           <button type="button" class="card-img-nav card-img-prev" data-img-step="-1" aria-label="Foto anterior de ${escapeHtml(displayTitle)}">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"></polyline></svg>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"></polyline></svg>
           </button>
           <button type="button" class="card-img-nav card-img-next" data-img-step="1" aria-label="Próxima foto de ${escapeHtml(displayTitle)}">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"></polyline></svg>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"></polyline></svg>
           </button>
           <span class="card-img-counter" aria-hidden="true">1/${galleryImages.length}</span>
           <div class="card-img-dots" role="tablist" aria-label="Fotos do produto">

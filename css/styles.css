@@ -1367,12 +1367,13 @@ select {
 /* Imagem do produto + mini carrossel de galeria no card */
 .card-media {
   position: relative;
-  height: 192px;
-  margin-bottom: 14px;
+  height: 208px;
+  margin-bottom: 12px;
   background: #ffffff;
   border-radius: 10px;
   overflow: hidden;
   user-select: none;
+  touch-action: pan-y;
 }
 
 .card-image-link {
@@ -1381,7 +1382,7 @@ select {
   justify-content: center;
   width: 100%;
   height: 100%;
-  padding: 10px 10px 26px;
+  padding: 6px 14px 16px;
   background: #ffffff;
   border-radius: 10px;
   position: relative;
@@ -1390,8 +1391,10 @@ select {
 .card-image-link img {
   max-height: 100%;
   max-width: 100%;
+  width: auto;
+  height: 100%;
   object-fit: contain;
-  transition: transform 0.25s ease, opacity 0.18s ease;
+  transition: transform 0.25s ease, opacity 0.16s ease;
 }
 
 .card-image-link img.is-fading {
@@ -1402,54 +1405,63 @@ select {
   transform: scale(1.04);
 }
 
+/* Faixas laterais transparentes (retângulo clicável no PC + toque/swipe no celular) */
 .card-img-nav {
   position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
+  top: 0;
+  bottom: 0;
   z-index: 3;
-  width: 28px;
-  height: 28px;
+  width: 36px;
   padding: 0;
-  border-radius: 50%;
-  border: 1px solid rgba(15, 23, 42, 0.14);
-  background: rgba(255, 255, 255, 0.92);
-  color: #0f172a;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: rgba(15, 23, 42, 0.38);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.14);
-  opacity: 0.86;
-  transition: opacity 0.18s ease, background-color 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
+  box-shadow: none;
+  transition: background 0.18s ease, color 0.18s ease, opacity 0.18s ease;
 }
 
 .card-img-prev {
-  left: 6px;
+  left: 0;
 }
 
 .card-img-next {
-  right: 6px;
+  right: 0;
 }
 
-.card-img-nav:hover {
-  opacity: 1;
-  background: #0b0c10;
-  color: var(--gold-bright);
-  border-color: var(--gold);
-  transform: translateY(-50%) scale(1.06);
+.card-media:hover .card-img-nav {
+  color: rgba(15, 23, 42, 0.72);
+}
+
+.card-img-prev:hover,
+.card-img-prev:focus-visible {
+  background: linear-gradient(to right, rgba(15, 23, 42, 0.11), transparent);
+  color: #0b0c10;
+  outline: none;
+}
+
+.card-img-next:hover,
+.card-img-next:focus-visible {
+  background: linear-gradient(to left, rgba(15, 23, 42, 0.11), transparent);
+  color: #0b0c10;
+  outline: none;
 }
 
 .card-img-counter {
   position: absolute;
-  top: 6px;
-  right: 6px;
-  z-index: 2;
-  padding: 2px 7px;
-  font-size: 0.66rem;
+  top: 4px;
+  right: 4px;
+  z-index: 4;
+  padding: 2px 6px;
+  font-size: 0.64rem;
   font-weight: 700;
-  color: #1e293b;
-  background: rgba(241, 245, 249, 0.94);
-  border: 1px solid #e2e8f0;
+  color: #334155;
+  background: rgba(241, 245, 249, 0.88);
+  border: 1px solid rgba(226, 232, 240, 0.9);
   border-radius: var(--radius-pill);
   pointer-events: none;
 }
@@ -1457,17 +1469,16 @@ select {
 .card-img-dots {
   position: absolute;
   left: 50%;
-  bottom: 6px;
+  bottom: 2px;
   transform: translateX(-50%);
-  z-index: 3;
+  z-index: 4;
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 3px 8px;
-  background: rgba(255, 255, 255, 0.9);
-  border: 1px solid rgba(226, 232, 240, 0.9);
+  padding: 2px 6px;
+  background: transparent;
+  border: none;
   border-radius: var(--radius-pill);
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
 }
 
 .card-img-dot {
@@ -1476,33 +1487,33 @@ select {
   padding: 0;
   border: none;
   border-radius: 999px;
-  background: #cbd5e1;
+  background: rgba(148, 163, 184, 0.65);
   cursor: pointer;
   transition: width 0.18s ease, background-color 0.18s ease;
 }
 
 .card-img-dot.is-active {
-  width: 16px;
+  width: 15px;
   background: #0b0c10;
 }
 
 .rank-chip {
   position: absolute;
-  left: 6px;
-  bottom: 6px;
-  z-index: 2;
+  left: 4px;
+  bottom: 4px;
+  z-index: 4;
   padding: 2px 7px;
-  font-size: 0.65rem;
+  font-size: 0.64rem;
   font-weight: 700;
   color: #475569;
-  background: rgba(241, 245, 249, 0.94);
-  border: 1px solid #e2e8f0;
+  background: rgba(241, 245, 249, 0.9);
+  border: 1px solid rgba(226, 232, 240, 0.9);
   border-radius: 6px;
   pointer-events: none;
 }
 
 .card-media--gallery .rank-chip {
-  top: 6px;
+  top: 4px;
   bottom: auto;
 }
 
@@ -2219,7 +2230,11 @@ select {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .card-media {
+    height: 215px;
+  }
+
   .card-image-link {
-    height: 195px;
+    height: 100%;
   }
 }
