@@ -35,7 +35,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css?v=7" />
+  <link rel="stylesheet" href="css/styles.css?v=8" />
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -132,6 +132,11 @@
     <div class="hero-bg hero-bg--desktop" aria-hidden="true"></div>
     <div class="hero-bg hero-bg--mobile" aria-hidden="true"></div>
 
+    <!-- Vitrine flutuante clicável esquerda (Desktop — dinâmica a partir de produtos.json) -->
+    <div class="hero-showcase hero-showcase--left" id="heroShowcaseLeft" aria-label="Melhores ofertas do dia — destaque esquerdo">
+      <!-- Renderizado dinamicamente pelo js/app.js -->
+    </div>
+
     <!-- Conteúdo Central -->
     <div class="container hero-content">
       <span class="hero-kicker">
@@ -164,7 +169,7 @@
         </button>
       </div>
 
-      <!-- Carrossel interativo de ofertas em destaque (Desktop & Mobile) -->
+      <!-- Carrossel interativo clicável (Mobile & Tablet) -->
       <div
         class="hero-carousel"
         id="heroCarousel"
@@ -173,7 +178,7 @@
         aria-label="Destaques com maior desconto de hoje"
       >
         <div class="hero-carousel-head">
-          <span class="hero-carousel-label">⚡ Em alta agora • maiores descontos do catálogo</span>
+          <span class="hero-carousel-label">⚡ Melhores ofertas de hoje</span>
           <div class="hero-carousel-nav">
             <button type="button" class="hero-carousel-btn" id="heroCarouselPrev" aria-label="Ofertas anteriores">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"></polyline></svg>
@@ -190,6 +195,11 @@
         </div>
         <div class="hero-carousel-dots" id="heroCarouselDots" role="tablist" aria-label="Navegar pelos destaques"></div>
       </div>
+    </div>
+
+    <!-- Vitrine flutuante clicável direita (Desktop — dinâmica a partir de produtos.json) -->
+    <div class="hero-showcase hero-showcase--right" id="heroShowcaseRight" aria-label="Melhores ofertas do dia — destaque direito">
+      <!-- Renderizado dinamicamente pelo js/app.js -->
     </div>
   </section>
 
@@ -364,6 +374,6 @@
     </svg>
   </button>
 
-  <script src="js/app.js?v=11" defer></script>
+  <script src="js/app.js?v=12" defer></script>
 </body>
 </html>

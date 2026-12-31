@@ -141,6 +141,8 @@
     footerCategories: document.getElementById('footerCategories'),
     heroOffersBtn: document.getElementById('heroOffersBtn'),
     heroFeaturedCatBtn: document.getElementById('heroFeaturedCatBtn'),
+    heroShowcaseLeft: document.getElementById('heroShowcaseLeft'),
+    heroShowcaseRight: document.getElementById('heroShowcaseRight'),
     heroCarousel: document.getElementById('heroCarousel'),
     heroCarouselViewport: document.getElementById('heroCarouselViewport'),
     heroCarouselTrack: document.getElementById('heroCarouselTrack'),
@@ -1286,20 +1288,19 @@
     }
   }
 
-  // Carrossel interativo de ofertas em destaque no Hero
-  const heroCarouselState = {
-    items: [],
-    index: 0,
+  // Vitrine flutuante clicável nas laterais (Desktop) + Carrossel interativo (Mobile/Tablet)
+  const heroFloatState = {
+    pool: [],
+    batch: 0,
     timer: null,
     bound: false,
   };
 
-  function getHeroCarouselItems(products) {
+  function getHeroTopPool(products, limit = 12) {
     if (!Array.isArray(products) || products.length === 0) return [];
     const picked = [];
     const usedIds = new Set();
 
-    // 1 melhor oferta de apelo alto por categoria (priorizando bom desconto + ticket desejável + avaliação)
     const carouselScore = (p) => {
       const disc = Number(p.discountPercent || 0);
       const price = Number(p.price || 0);
@@ -1309,6 +1310,7 @@
       return disc * 1.4 + desiredBonus + rankBonus + (rating >= 4.7 ? 8 : 0);
     };
 
+    // 1 melhor oferta de apelo alto por categoria (6 categorias)
     for (const cat of CATEGORIES) {
       const catItems = products
         .filter((p) => p.categorySlug === cat.slug && !usedIds.has(p.productId))
@@ -1319,17 +1321,138 @@
       }
     }
 
-    // Completa até 8 slides com os melhores destaques gerais restantes
+    // Completa até `limit` com os próximos melhores destaques gerais (para rotação tipo carrossel nos flutuantes)
     const extras = products
       .filter((p) => !usedIds.has(p.productId))
       .sort((a, b) => carouselScore(b) - carouselScore(a));
     for (const p of extras) {
-      if (picked.length >= 8) break;
+      if (picked.length >= limit) break;
       picked.push(p);
       usedIds.add(p.productId);
     }
 
     return picked;
+  }
+
+  function buildHeroFloatCardHtml(item, slotNumber) {
+    const copy = buildBenefitTitleAndQualities(item);
+    const badgeHtml =
+      item.discountPercent > 0
+        ? `<span class="hero-float-badge">-${item.discountPercent}% OFF</span>`
+        : `<span class="hero-float-badge">TOP</span>`;
+    return `
+      <a
+        href="${escapeHtml(item.affiliateUrl)}"
+        target="_blank"
+        rel="noopener noreferrer sponsored"
+        class="hero-float-card hero-float-card--${slotNumber}"
+        data-affiliate-link="1"
+        data-placement="hero_float"
+        data-product-id="${escapeHtml(item.productId)}"
+        title="${escapeHtml(`${copy.title} — ${formatBRL(item.price)} (Ver no Mercado Livre)`)}"
+        aria-label="Ver oferta de ${escapeHtml(item.title)} por ${escapeHtml(formatBRL(item.price))} no Mercado Livre"
+      >
+        <img src="${escapeHtml(item.image)}" alt="" loading="lazy" decoding="async" />
+        ${badgeHtml}
+        <span class="hero-float-price">${formatBRL(item.price)}</span>
+      </a>
+    `;
+  }
+
+  function paintHeroFloatBatch() {
+    if (!els.heroShowcaseLeft || !els.heroShowcaseRight) return;
+    const pool = heroFloatState.pool;
+    if (pool.length === 0) return;
+
+    const totalSets = Math.max(1, Math.floor(pool.length / 6));
+    const offset = (heroFloatState.batch % totalSets) * 6;
+    const six = [];
+    for (let i = 0; i < 6; i++) {
+      six.push(pool[(offset + i) % pool.length]);
+    }
+
+    els.heroShowcaseLeft.innerHTML = [
+      buildHeroFloatCardHtml(six[0], 1),
+      buildHeroFloatCardHtml(six[1], 2),
+      buildHeroFloatCardHtml(six[2], 3),
+    ].join('');
+
+    els.heroShowcaseRight.innerHTML = [
+      buildHeroFloatCardHtml(six[3], 4),
+      buildHeroFloatCardHtml(six[4], 5),
+      buildHeroFloatCardHtml(six[5], 6),
+    ].join('');
+  }
+
+  function stopHeroFloatRotation() {
+    if (heroFloatState.timer) {
+      window.clearInterval(heroFloatState.timer);
+      heroFloatState.timer = null;
+    }
+  }
+
+  function startHeroFloatRotation() {
+    stopHeroFloatRotation();
+    const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reducedMotion || heroFloatState.pool.length < 12) return;
+    heroFloatState.timer = window.setInterval(() => {
+      if (window.innerWidth <= 1180) return;
+      const allCards = document.querySelectorAll('.hero-showcase .hero-float-card');
+      allCards.forEach((c) => c.classList.add('is-swapping'));
+      window.setTimeout(() => {
+        heroFloatState.batch = (heroFloatState.batch + 1) % Math.floor(heroFloatState.pool.length / 6);
+        paintHeroFloatBatch();
+      }, 280);
+    }, 6000);
+  }
+
+  function renderHeroFloatingShowcase() {
+    if (!els.heroShowcaseLeft || !els.heroShowcaseRight) return;
+    heroFloatState.pool = getHeroTopPool(PRODUCTS, 12);
+    heroFloatState.batch = 0;
+    paintHeroFloatBatch();
+
+    if (!heroFloatState.bound) {
+      heroFloatState.bound = true;
+      const handleFloatClick = (event) => {
+        const affLink = event.target.closest('a[data-affiliate-link="1"]');
+        if (!affLink) return;
+        const pid = affLink.dataset.productId || '';
+        const item = PRODUCTS.find((p) => String(p.productId) === pid);
+        if (!item) return;
+        trackGaEvent('affiliate_click', {
+          product_id: item.productId,
+          product_name: item.title.slice(0, 100),
+          category: item.categorySlug,
+          price: Number(item.price || 0),
+          discount_percent: Number(item.discountPercent || 0),
+          placement: 'hero_float',
+          link_url: item.affiliateUrl,
+          page_type: 'vitrine',
+        });
+      };
+
+      [els.heroShowcaseLeft, els.heroShowcaseRight].forEach((box) => {
+        box.addEventListener('click', handleFloatClick);
+        box.addEventListener('mouseenter', stopHeroFloatRotation);
+        box.addEventListener('mouseleave', startHeroFloatRotation);
+        box.addEventListener('focusin', stopHeroFloatRotation);
+        box.addEventListener('focusout', startHeroFloatRotation);
+      });
+    }
+
+    startHeroFloatRotation();
+  }
+
+  const heroCarouselState = {
+    items: [],
+    index: 0,
+    timer: null,
+    bound: false,
+  };
+
+  function getHeroCarouselItems(products) {
+    return getHeroTopPool(products, 8);
   }
 
   function getHeroVisibleCount() {
@@ -1564,6 +1687,7 @@
 
       els.productsGrid.setAttribute('aria-busy', 'false');
       const openedFilteredCategory = applyCategoryFromUrl();
+      renderHeroFloatingShowcase();
       renderHeroCarousel();
       renderFooterCategories();
       render();
