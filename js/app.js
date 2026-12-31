@@ -141,6 +141,12 @@
     footerCategories: document.getElementById('footerCategories'),
     heroOffersBtn: document.getElementById('heroOffersBtn'),
     heroFeaturedCatBtn: document.getElementById('heroFeaturedCatBtn'),
+    heroCarousel: document.getElementById('heroCarousel'),
+    heroCarouselViewport: document.getElementById('heroCarouselViewport'),
+    heroCarouselTrack: document.getElementById('heroCarouselTrack'),
+    heroCarouselPrev: document.getElementById('heroCarouselPrev'),
+    heroCarouselNext: document.getElementById('heroCarouselNext'),
+    heroCarouselDots: document.getElementById('heroCarouselDots'),
     logoResetBtn: document.getElementById('logoResetBtn'),
     mobileMenuBtn: document.getElementById('mobileMenuBtn'),
     mobileNavDrawer: document.getElementById('mobileNavDrawer'),
@@ -152,15 +158,152 @@
     window.gtag('event', eventName, params);
   }
 
+  function extractBuyerQualities(rawTitle) {
+    const t = String(rawTitle || '');
+    const quals = [];
+    const seen = new Set();
+    const pushQual = (label) => {
+      const key = normalizeText(label);
+      if (!label || seen.has(key)) return;
+      seen.add(key);
+      quals.push(label);
+    };
+
+    const patterns = [
+      [/cancelamento de ru[ií]do adaptativo|\banc\b/i, 'ANC Adaptativo'],
+      [/graves poderosos|bass/i, 'Graves Potentes'],
+      [/bluetooth\s*5\.\d/i, (m) => m[0].replace(/\s+/g, ' ').replace(/bluetooth/i, 'BT')],
+      [/\b(\d{2,3})\s*h(?:oras?)?\b(?:\s*de\s*reprodu|\s*bateria)?/i, (m) => `${m[1]}h Bateria`],
+      [/\b(\d{1,2}\.?\d{3})\s*mah\b/i, (m) => `${m[1]}mAh`],
+      [/\b(256|128|512)\s*gb\b/i, (m) => `${m[1]}GB`],
+      [/\b(\d{1,2})\s*gb\s*(?:de\s*)?ram(?:\s*\+\s*\d+gb\s*ram\s*boost)?/i, (m) => `${m[1]}GB RAM`],
+      [/sony\s*lytia/i, 'Câm. Sony 50MP'],
+      [/c[âa]m(?:era)?\.?\s*(?:de\s*)?(\d{2,3})\s*mp|\b(\d{2,3})\s*mp\b/i, (m) => `Câm. ${m[1] || m[2]}MP`],
+      [/com\s+ia\b|intelig[êe]ncia artificial/i, 'Com IA'],
+      [/\bnfc\b/i, 'NFC'],
+      [/\bip\s?(68|67|64|54|x5|x4)\b/i, (m) => `IP${m[1].toUpperCase()}`],
+      [/gorilla\s*glass/i, 'Gorilla Glass'],
+      [/tela\s*(?:de\s*)?(\d[.,]\d)\s*(?:"|''|pol)?/i, (m) => `Tela ${m[1].replace(',', '.')}"`],
+      [/\b(4k)\s*(?:hd)?\b/i, '4K Smart'],
+      [/wi-?fi\s*6/i, 'Wi-Fi 6'],
+      [/wi-?fi\s*5g/i, 'Wi-Fi 5G'],
+      [/controle\s*por\s*voz|alexa/i, 'Controle por Voz'],
+      [/\b(\d{2,3}(?:[.,]\d)?)\s*w\b/i, (m) => `${m[1]}W Turbo`],
+      [/\b(\d{3,4})\s*w\b/i, (m) => `${m[1]}W`],
+      [/100%\s*pura/i, '100% Pura'],
+      [/\b(1\s*kg|300\s*g|250\s*g|210\s*g|100\s*g)\b/i, (m) => m[1].replace(/\s+/g, '')],
+      [/sem\s*sabor/i, 'Sem Sabor'],
+      [/bivolt\s*inteligente|bivolt/i, 'Bivolt Inteligente'],
+      [/display\s*digital|visor\s*grande|tela\s*digital/i, 'Display Digital'],
+      [/soprador/i, 'Pó, Água e Soprador'],
+      [/3\s*em\s*1|3em1/i, '3 em 1'],
+      [/5\s*em\s*1/i, '5 em 1'],
+      [/\b(\d)\s*p[áa]s\b/i, (m) => `${m[1]} Pás`],
+      [/40\s*cm|30\s*cm/i, (m) => m[0].replace(/\s+/g, '')],
+      [/at[ée]\s*2\s*toneladas/i, 'Até 2 Toneladas'],
+      [/imperme[áa]vel|prote[çc][ãa]o\s*solar\s*uv|com\s*uv/i, 'Proteção UV'],
+      [/cabo\s*blindado/i, 'Cabo Blindado'],
+      [/high\s*speed/i, 'High Speed 1kg'],
+      [/cat6/i, 'Cat6 Giga 30m'],
+      [/modo\s*sem\s*fio\s*e\s*p2/i, 'Sem Fio + Cabo P2'],
+      [/estojo\s*2-em-1/i, 'Estojo 2 em 1'],
+      [/sem\s*fio/i, 'Sem Fio'],
+    ];
+
+    for (const [regex, out] of patterns) {
+      const match = t.match(regex);
+      if (match) {
+        const val = typeof out === 'function' ? out(match) : out;
+        pushQual(val);
+      }
+      if (quals.length >= 4) break;
+    }
+    return quals;
+  }
+
+  function buildBenefitTitleAndQualities(item) {
+    const raw = String(item?.title || '')
+      .replace(/[\[\]【】★☆🔥⚡]/g, ' ')
+      .replace(/\s*[|/•]+\s*/g, ' ')
+      .replace(/\s*,\s*/g, ', ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    const quals = extractBuyerQualities(raw);
+
+    // Base limpa removendo prefixos genéricos redundantes de marketplace
+    let base = raw
+      .replace(/^(?:celular\s+smartphone|smartphone\s+celular|celular|smartphone)\s+/i, '')
+      .replace(/^fone\s+de\s+ouvido\s+(?:sem\s+fio\s+)?(?:bluetooth\s*(?:5\.\d)?\s*)?/i, 'Fone ')
+      .replace(/^carregador\s+port[áa]til\s+power\s+bank\s+/i, 'Power Bank ')
+      .replace(/^power\s+bank\s+[\d.]+\s*mah\s+carregador\s+port[áa]til\s+/i, 'Power Bank ')
+      .replace(/^prote[íi]na\s+/i, '')
+      .replace(/^mineral\/vitamina\s+/i, '')
+      .replace(/\s+(?:fast\s+plug|nixzen|woosh|dr\s+hank|boyu\s+cell|lonas\s+online)\b.*$/i, '')
+      .replace(/\s*[-–—]\s*(?:azul|preto|branco|cinza|cor\s+\w+)\s*$/i, '')
+      .trim();
+
+    // Extrai o núcleo curto do produto (até 34 chars em fronteira natural)
+    let core = base
+      .split(/[,–—]|\s+-\s+|(?:\s+(?:com\s+ia|com\s+gelo|com\s+tela|com\s+fun[çc][ãa]o|graves\s+poderosos|para\s+todas|compat[íi]vel\s+com|dual\s+sim|dual\s+chip|4g\s+tela|modo\s+sem\s+fio))/i)[0]
+      .replace(/\s+-\s*$/, '')
+      .trim();
+
+    if (core.length < 10) {
+      core = base;
+    }
+    if (core.length > 34) {
+      core = core.slice(0, 34).replace(/\s+\S*$/, '').replace(/[,;:\-—/|]+$/, '').trim() || core.slice(0, 34).trim();
+    }
+    const tailStopwords = new Set(['para', 'com', 'de', 'da', 'do', 'dos', 'das', 'e', 'em', 'no', 'na', 'por', 'a', 'o']);
+    const coreTokens = core.split(/\s+/);
+    while (coreTokens.length > 2 && tailStopwords.has(normalizeText(coreTokens[coreTokens.length - 1]))) {
+      coreTokens.pop();
+    }
+    core = coreTokens.join(' ').replace(/[,;:\-—/|]+$/, '').trim();
+
+    // Escolhe 1 qualidade de impacto que ainda não esteja repetida no núcleo para deixar o título chamativo
+    const coreWords = new Set(normalizeText(core).split(/[^a-z0-9]+/).filter((w) => w.length >= 3));
+    const isRedundantInCore = (label) => {
+      const nq = normalizeText(label);
+      if (normalizeText(core).includes(nq)) return true;
+      const lw = nq.split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && w !== 'com' && w !== 'sem');
+      return lw.length > 0 && lw.every((w) => coreWords.has(w));
+    };
+
+    const headlineQuals = [];
+    const subQuals = [];
+    for (const q of quals) {
+      if (headlineQuals.length < 1 && !isRedundantInCore(q)) {
+        headlineQuals.push(q);
+      } else if (!isRedundantInCore(q)) {
+        subQuals.push(q);
+      }
+    }
+
+    const title = headlineQuals.length > 0 ? `${core} • ${headlineQuals[0]}` : formatDisplayTitle(core || raw, 50);
+    const highlights = subQuals.slice(0, 3);
+    if (highlights.length === 0 && item?.freeShipping) {
+      highlights.push('Frete Grátis');
+    } else if (highlights.length < 3 && item?.rating >= 4.7 && item?.reviewsNumber >= 500) {
+      highlights.push(`${Number(item.rating).toFixed(1)}★ bem avaliado`);
+    }
+
+    return {
+      title: formatDisplayTitle(title, 54),
+      qualities: highlights.join(' • '),
+    };
+  }
+
   function formatDisplayTitle(rawTitle, maxLen = 54) {
     const clean = String(rawTitle || '')
       .replace(/[\[\]【】★☆🔥⚡]/g, ' ')
-      .replace(/\s*[|/•]+\s*/g, ' — ')
+      .replace(/\s*[|/]+\s*/g, ' — ')
       .replace(/\s*,\s*/g, ', ')
       .replace(/\s+/g, ' ')
       .trim();
     if (clean.length <= maxLen) return clean;
-    const cut = clean.slice(0, maxLen).replace(/\s+\S*$/, '').replace(/[,;:\-—/|]+$/, '').trim();
+    const cut = clean.slice(0, maxLen).replace(/\s+\S*$/, '').replace(/[,;:\-—/|•]+$/, '').trim();
     return `${cut || clean.slice(0, maxLen).trim()}…`;
   }
 
@@ -489,7 +632,11 @@
       ? `<span>De</span> <span class="price-original">${formatBRL(item.originalPrice)}</span> <span>por</span> <strong class="price-current">${formatBRL(item.price)}</strong>`
       : `<span>Por</span> <strong class="price-current">${formatBRL(item.price)}</strong>`;
 
-    const displayTitle = formatDisplayTitle(item.title, 54);
+    const benefitCopy = buildBenefitTitleAndQualities(item);
+    const displayTitle = benefitCopy.title;
+    const qualitiesHtml = benefitCopy.qualities
+      ? `<p class="card-qualities">${escapeHtml(benefitCopy.qualities)}</p>`
+      : '';
     const matchedGuide = GUIDE_BY_PRODUCT_ID.get(String(item.productId));
     const guideHref = matchedGuide
       ? buildUtmUrl(matchedGuide.url, {
@@ -547,6 +694,7 @@
             ${escapeHtml(displayTitle)}
           </a>
         </h3>
+        ${qualitiesHtml}
 
         <div class="card-pricing">${pricingHtml}</div>
 
@@ -1138,6 +1286,256 @@
     }
   }
 
+  // Carrossel interativo de ofertas em destaque no Hero
+  const heroCarouselState = {
+    items: [],
+    index: 0,
+    timer: null,
+    bound: false,
+  };
+
+  function getHeroCarouselItems(products) {
+    if (!Array.isArray(products) || products.length === 0) return [];
+    const picked = [];
+    const usedIds = new Set();
+
+    // 1 melhor oferta de apelo alto por categoria (priorizando bom desconto + ticket desejável + avaliação)
+    const carouselScore = (p) => {
+      const disc = Number(p.discountPercent || 0);
+      const price = Number(p.price || 0);
+      const rating = Number(p.rating || 0);
+      const desiredBonus = price >= 60 ? 25 : price >= 35 ? 10 : 0;
+      const rankBonus = Math.max(0, 12 - Number(p.positionInCat || 10));
+      return disc * 1.4 + desiredBonus + rankBonus + (rating >= 4.7 ? 8 : 0);
+    };
+
+    for (const cat of CATEGORIES) {
+      const catItems = products
+        .filter((p) => p.categorySlug === cat.slug && !usedIds.has(p.productId))
+        .sort((a, b) => carouselScore(b) - carouselScore(a));
+      if (catItems[0]) {
+        picked.push(catItems[0]);
+        usedIds.add(catItems[0].productId);
+      }
+    }
+
+    // Completa até 8 slides com os melhores destaques gerais restantes
+    const extras = products
+      .filter((p) => !usedIds.has(p.productId))
+      .sort((a, b) => carouselScore(b) - carouselScore(a));
+    for (const p of extras) {
+      if (picked.length >= 8) break;
+      picked.push(p);
+      usedIds.add(p.productId);
+    }
+
+    return picked;
+  }
+
+  function getHeroVisibleCount() {
+    if (window.innerWidth <= 540) return 1;
+    if (window.innerWidth <= 900) return 2;
+    return 3;
+  }
+
+  function updateHeroCarouselPosition() {
+    if (!els.heroCarouselTrack || !els.heroCarouselViewport) return;
+    const total = heroCarouselState.items.length;
+    if (total === 0) return;
+
+    const visible = getHeroVisibleCount();
+    const maxIndex = Math.max(0, total - visible);
+    if (heroCarouselState.index > maxIndex) heroCarouselState.index = 0;
+    if (heroCarouselState.index < 0) heroCarouselState.index = maxIndex;
+
+    const firstSlide = els.heroCarouselTrack.querySelector('.hero-slide');
+    const gap = 12;
+    const stepPx = firstSlide ? firstSlide.getBoundingClientRect().width + gap : 0;
+    els.heroCarouselTrack.style.transform = `translate3d(-${Math.round(heroCarouselState.index * stepPx)}px, 0, 0)`;
+
+    if (els.heroCarouselDots) {
+      const dots = els.heroCarouselDots.querySelectorAll('.hero-carousel-dot');
+      dots.forEach((dot, i) => {
+        const active = i === heroCarouselState.index;
+        dot.classList.toggle('is-active', active);
+        dot.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+    }
+  }
+
+  function renderHeroCarouselDots() {
+    if (!els.heroCarouselDots) return;
+    const total = heroCarouselState.items.length;
+    const visible = getHeroVisibleCount();
+    const stops = Math.max(1, total - visible + 1);
+    els.heroCarouselDots.innerHTML = Array.from({ length: stops }, (_, idx) => `
+      <button
+        type="button"
+        class="hero-carousel-dot ${idx === heroCarouselState.index ? 'is-active' : ''}"
+        role="tab"
+        aria-selected="${idx === heroCarouselState.index ? 'true' : 'false'}"
+        aria-label="Ir para destaque ${idx + 1}"
+        data-slide-idx="${idx}"
+      ></button>
+    `).join('');
+  }
+
+  function stopHeroCarouselAutoplay() {
+    if (heroCarouselState.timer) {
+      window.clearInterval(heroCarouselState.timer);
+      heroCarouselState.timer = null;
+    }
+  }
+
+  function startHeroCarouselAutoplay() {
+    stopHeroCarouselAutoplay();
+    const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reducedMotion || heroCarouselState.items.length <= getHeroVisibleCount()) return;
+    heroCarouselState.timer = window.setInterval(() => {
+      const maxIndex = Math.max(0, heroCarouselState.items.length - getHeroVisibleCount());
+      heroCarouselState.index = heroCarouselState.index >= maxIndex ? 0 : heroCarouselState.index + 1;
+      updateHeroCarouselPosition();
+    }, 4500);
+  }
+
+  function renderHeroCarousel() {
+    if (!els.heroCarousel || !els.heroCarouselTrack) return;
+    const items = getHeroCarouselItems(PRODUCTS);
+    heroCarouselState.items = items;
+    heroCarouselState.index = 0;
+
+    if (items.length === 0) {
+      els.heroCarousel.hidden = true;
+      return;
+    }
+    els.heroCarousel.hidden = false;
+
+    els.heroCarouselTrack.innerHTML = items.map((item) => {
+      const copy = buildBenefitTitleAndQualities(item);
+      const badge = item.discountPercent > 0 ? `-${item.discountPercent}%` : 'TOP';
+      const hasOld = typeof item.originalPrice === 'number' && item.originalPrice > item.price;
+      const oldHtml = hasOld ? `<span class="hero-slide-old">${formatBRL(item.originalPrice)}</span>` : '';
+      const highlightText = copy.qualities || (item.freeShipping ? 'Frete Grátis • Entrega ML' : 'Mais vendido do ML');
+      return `
+        <a
+          href="${escapeHtml(item.affiliateUrl)}"
+          target="_blank"
+          rel="noopener noreferrer sponsored"
+          class="hero-slide"
+          data-affiliate-link="1"
+          data-placement="hero_carousel"
+          data-product-id="${escapeHtml(item.productId)}"
+          title="${escapeHtml(item.title)}"
+          aria-label="Ver oferta de ${escapeHtml(item.title)} no Mercado Livre"
+        >
+          <span class="hero-slide-thumb">
+            <img src="${escapeHtml(item.image)}" alt="" loading="lazy" decoding="async" />
+            <span class="hero-slide-badge">${escapeHtml(badge)}</span>
+          </span>
+          <span class="hero-slide-body">
+            <span class="hero-slide-cat">${escapeHtml(item.category)}</span>
+            <span class="hero-slide-title">${escapeHtml(copy.title)}</span>
+            <span class="hero-slide-highlight">${escapeHtml(highlightText)}</span>
+            <span class="hero-slide-price-row">
+              <strong class="hero-slide-price">${formatBRL(item.price)}</strong>
+              ${oldHtml}
+              <span class="hero-slide-cta">Ver →</span>
+            </span>
+          </span>
+        </a>
+      `;
+    }).join('');
+
+    renderHeroCarouselDots();
+    requestAnimationFrame(() => updateHeroCarouselPosition());
+
+    if (!heroCarouselState.bound) {
+      heroCarouselState.bound = true;
+
+      if (els.heroCarouselPrev) {
+        els.heroCarouselPrev.addEventListener('click', () => {
+          const maxIndex = Math.max(0, heroCarouselState.items.length - getHeroVisibleCount());
+          heroCarouselState.index = heroCarouselState.index <= 0 ? maxIndex : heroCarouselState.index - 1;
+          updateHeroCarouselPosition();
+          startHeroCarouselAutoplay();
+        });
+      }
+
+      if (els.heroCarouselNext) {
+        els.heroCarouselNext.addEventListener('click', () => {
+          const maxIndex = Math.max(0, heroCarouselState.items.length - getHeroVisibleCount());
+          heroCarouselState.index = heroCarouselState.index >= maxIndex ? 0 : heroCarouselState.index + 1;
+          updateHeroCarouselPosition();
+          startHeroCarouselAutoplay();
+        });
+      }
+
+      if (els.heroCarouselDots) {
+        els.heroCarouselDots.addEventListener('click', (event) => {
+          const dot = event.target.closest('[data-slide-idx]');
+          if (!dot) return;
+          heroCarouselState.index = Number(dot.dataset.slideIdx || 0);
+          updateHeroCarouselPosition();
+          startHeroCarouselAutoplay();
+        });
+      }
+
+      els.heroCarousel.addEventListener('mouseenter', stopHeroCarouselAutoplay);
+      els.heroCarousel.addEventListener('mouseleave', startHeroCarouselAutoplay);
+      els.heroCarousel.addEventListener('focusin', stopHeroCarouselAutoplay);
+      els.heroCarousel.addEventListener('focusout', startHeroCarouselAutoplay);
+
+      // Suporte a swipe horizontal no mobile
+      let touchStartX = 0;
+      els.heroCarouselViewport.addEventListener('touchstart', (e) => {
+        if (e.touches && e.touches[0]) {
+          touchStartX = e.touches[0].clientX;
+          stopHeroCarouselAutoplay();
+        }
+      }, { passive: true });
+
+      els.heroCarouselViewport.addEventListener('touchend', (e) => {
+        if (e.changedTouches && e.changedTouches[0]) {
+          const dx = e.changedTouches[0].clientX - touchStartX;
+          const maxIndex = Math.max(0, heroCarouselState.items.length - getHeroVisibleCount());
+          if (dx < -40) {
+            heroCarouselState.index = heroCarouselState.index >= maxIndex ? 0 : heroCarouselState.index + 1;
+            updateHeroCarouselPosition();
+          } else if (dx > 40) {
+            heroCarouselState.index = heroCarouselState.index <= 0 ? maxIndex : heroCarouselState.index - 1;
+            updateHeroCarouselPosition();
+          }
+          startHeroCarouselAutoplay();
+        }
+      }, { passive: true });
+
+      els.heroCarousel.addEventListener('click', (event) => {
+        const affLink = event.target.closest('a[data-affiliate-link="1"]');
+        if (!affLink) return;
+        const pid = affLink.dataset.productId || '';
+        const item = PRODUCTS.find((p) => String(p.productId) === pid);
+        if (!item) return;
+        trackGaEvent('affiliate_click', {
+          product_id: item.productId,
+          product_name: item.title.slice(0, 100),
+          category: item.categorySlug,
+          price: Number(item.price || 0),
+          discount_percent: Number(item.discountPercent || 0),
+          placement: 'hero_carousel',
+          link_url: item.affiliateUrl,
+          page_type: 'vitrine',
+        });
+      });
+
+      window.addEventListener('resize', () => {
+        renderHeroCarouselDots();
+        updateHeroCarouselPosition();
+      }, { passive: true });
+    }
+
+    startHeroCarouselAutoplay();
+  }
+
   // Carregamento dinâmico a partir de produtos.json
   async function loadCatalog() {
     try {
@@ -1166,6 +1564,7 @@
 
       els.productsGrid.setAttribute('aria-busy', 'false');
       const openedFilteredCategory = applyCategoryFromUrl();
+      renderHeroCarousel();
       renderFooterCategories();
       render();
       if (openedFilteredCategory) {

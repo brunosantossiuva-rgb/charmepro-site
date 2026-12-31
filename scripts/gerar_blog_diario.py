@@ -1291,30 +1291,94 @@ def build_card_excerpt(article: dict[str, Any]) -> str:
     )
 
 
-def clean_card_display_title(raw_title: str, short_name: str | None = None, max_len: int = 58, full_product_title: str | None = None) -> str:
-    """Limpa ruído cru de marketplace, corrige pontuação e evita cortes secos usando o título completo quando disponível."""
-    source = sanitize_title_punctuation(full_product_title or short_name or raw_title or "")
-    if len(source) <= max_len:
-        return source
+def extract_headline_quality(text: str, core: str = "") -> str:
+    """Extrai 1 qualidade real de destaque presente no título do produto sem repetir palavras do núcleo."""
+    t = str(text or "")
+    core_words = set(re.findall(r"[a-z0-9à-ÿ]{3,}", core.lower()))
 
-    cut = source[:max_len]
-    best_sep = max(cut.rfind(" — "), cut.rfind(", "))
-    if best_sep >= 30:
-        cand = cut[:best_sep].strip(" ,;:-—/|+")
-    else:
-        cand = cut.rsplit(" ", 1)[0].strip(" ,;:-—/|+") if " " in cut else cut.strip(" ,;:-—/|+")
+    def overlaps_core(label: str) -> bool:
+        lw = [w for w in re.findall(r"[a-z0-9à-ÿ]{3,}", label.lower()) if w not in ("com", "sem", "para")]
+        return bool(lw) and all(w in core_words for w in lw)
+
+    rules = (
+        (r"cancelamento de ru[ií]do adaptativo|\banc\b", "ANC Adaptativo + 45h" if re.search(r"45\s*h", t, re.I) else "ANC Adaptativo"),
+        (r"graves poderosos|bass", "Graves Potentes + 30h" if re.search(r"30\s*h", t, re.I) else "Graves Potentes"),
+        (r"256\s*gb.*8\s*gb\s*ram.*ia|ia.*256\s*gb.*8\s*gb\s*ram", "256GB, 8GB RAM e IA"),
+        (r"256\s*gb.*8\s*gb\s*ram", "256GB e 8GB RAM"),
+        (r"sony\s*lytia", "128GB e Câm. Sony 50MP"),
+        (r"\b(\d{2,3})\s*h(?:oras?)?\b(?:\s*de\s*reprodu|\s*bateria)?", lambda m: f"{m.group(1)}h Bateria"),
+        (r"wi-?fi\s*5g", "Android Smart Wi-Fi 5G"),
+        (r"\b1400\s*w\b", "1400W Alta Sucção"),
+        (r"\b1350\s*w\b", "1350W 3 em 1"),
+        (r"\b1250\s*w\b", "1250W Vertical"),
+        (r"\b550\s*w\b", "550W Alta Potência"),
+        (r"\b150\s*w\b", "7 Pás 150W"),
+        (r"bivolt\s*inteligente", "Bivolt Inteligente"),
+        (r"display\s*digital|visor\s*grande|tela\s*digital", "Display Digital"),
+        (r"android\s*ios|obdii", "Android e iOS"),
+        (r"playstation\s*5|dualsense", "Original PS5"),
+        (r"1[.,]75\s*mm.*1\s*kg|1\s*kg.*1[.,]75\s*mm", "1,75mm • 1kg"),
+        (r"pe12a", "Electrolux Pe12a/Pe12b"),
+        (r"modo\s*sem\s*fio\s*e\s*p2", "Sem Fio + Cabo P2"),
+        (r"100%\s*pura.*300\s*g|300\s*g.*sem\s*sabor", "300g Sem Sabor"),
+        (r"100%\s*pura", "100% Pura"),
+        (r"morango.*dark\s*lab|dark\s*lab.*morango", "Sabor Morango"),
+        (r"\b(\d)\s*p[áa]s\b", lambda m: f"{m.group(1)} Pás 40cm" if "40cm" in t.lower() else f"{m.group(1)} Pás"),
+        (r"\b(256|128|512)\s*gb\b", lambda m: f"{m.group(1)}GB"),
+        (r"galaxy\s*buds", "Sem Fio TWS"),
+        (r"\b(\d{2,3})\s*mp\b", lambda m: f"Câm. {m.group(1)}MP"),
+    )
+    for pat, out in rules:
+        m = re.search(pat, t, flags=re.IGNORECASE)
+        if m:
+            cand = out(m) if callable(out) else out
+            if not overlaps_core(cand):
+                return cand
+    return ""
+
+
+def clean_card_display_title(raw_title: str, short_name: str | None = None, max_len: int = 58, full_product_title: str | None = None) -> str:
+    """Gera título limpo e chamativo para cards destacando a qualidade principal buscada pelo comprador."""
+    full_src = sanitize_title_punctuation(full_product_title or short_name or raw_title or "")
+    # Remove prefixos genéricos redundantes de marketplace para destacar marca + modelo
+    base = re.sub(r"^(?:celular\s+smartphone|smartphone\s+celular|celular|smartphone)\s+", "", full_src, flags=re.IGNORECASE)
+    base = re.sub(r"^fone\s+de\s+ouvido\s+(?:sem\s+fio\s+)?(?:bluetooth\s*(?:5\.\d)?\s*)?", "Fone ", base, flags=re.IGNORECASE)
+    base = re.sub(r"^prote[íi]na\s+", "", base, flags=re.IGNORECASE)
+    base = re.sub(r"\s*[-–—]\s*(?:azul|preto|branco|cinza|cor\s+\w+)\s*$", "", base, flags=re.IGNORECASE).strip()
+
+    # Extrai núcleo limpo (marca + modelo)
+    core = re.split(
+        r"[,–—]|(?:\s+(?:com\s+ia|graves\s+poderosos|cancelamento\s+de\s+ru[ií]do|modo\s+sem\s+fio|dual\s+chip|dual\s+sim|4g\s+tela|android\s+11|para\s+playstation|bivolt\s+inteligente|100%\s+em\s+p[oó]|em\s+p[oó]\s+300g))",
+        base,
+        maxsplit=1,
+        flags=re.IGNORECASE,
+    )[0].strip(" ,;:-—/|+")
+
+    if len(core) > 36:
+        core = core[:36].rsplit(" ", 1)[0].strip(" ,;:-—/|+") if " " in core[:36] else core[:36].strip(" ,;:-—/|+")
 
     # Evita cortes secos em termos compostos com fronteira de palavra exata
-    rem = source[len(cand):].lstrip(" ,;:-—/|+")
-    for tail_token in ("RAM", "50MP", "Pura", "Sabor", "250g", "3D", "5"):
-        if re.match(rf"^{re.escape(tail_token)}(?:\b|$)", rem) and len(cand) + 1 + len(tail_token) <= max_len + 6:
-            cand = f"{cand} {tail_token}"
+    rem = base[len(core):].lstrip(" ,;:-—/|+")
+    for tail_token in ("RAM", "50MP", "Pura", "Sabor", "250g", "3D", "5", "1kg", "300g"):
+        if re.match(rf"^{re.escape(tail_token)}(?:\b|$)", rem) and len(core) + 1 + len(tail_token) <= 40:
+            core = f"{core} {tail_token}"
             rem = rem[len(tail_token):].lstrip(" ,;:-—/|+")
 
-    words = cand.split(" ")
+    words = core.split(" ")
     while len(words) > 3 and words[-1].lower().strip(" ,;:-—/|+") in STOPWORDS_TAIL:
         words.pop()
-    return " ".join(words).rstrip(" ,;:-—/|+")
+    core = " ".join(words).rstrip(" ,;:-—/|+")
+    # Preserva marca importante quando o split removeu (ex.: Dark Lab)
+    if "dark lab" in full_src.lower() and "dark lab" not in core.lower() and len(core) + 11 <= 40:
+        core = f"{core} Dark Lab"
+
+    quality = extract_headline_quality(full_src, core)
+    if quality and quality.lower() not in core.lower() and len(core) + 3 + len(quality) <= max_len + 6:
+        return f"{core} • {quality}"
+
+    if len(core) >= 12:
+        return core
+    return full_src[:max_len].rsplit(" ", 1)[0].strip(" ,;:-—/|+") if len(full_src) > max_len else full_src
 
 
 def extract_micro_attrs(article: dict[str, Any]) -> list[str]:
@@ -3740,6 +3804,59 @@ def build_article_record(
     return record
 
 
+def sync_fixed_article_prices_in_html(
+    html_path: Path,
+    new_price: float,
+    new_orig: float | None,
+    new_disc: int,
+) -> bool:
+    """Atualiza cirurgicamente apenas preço e desconto no HTML de um artigo fixed: true, preservando título, texto editorial, GA4 e link meli.la."""
+    if not html_path.exists():
+        return False
+    original_html = html_path.read_text(encoding="utf-8")
+    updated = original_html
+
+    price_brl = format_brl(new_price)
+    has_orig = isinstance(new_orig, (int, float)) and float(new_orig) > float(new_price)
+    orig_brl = format_brl(float(new_orig)) if has_orig else None
+
+    updated = re.sub(
+        r'(<span class="wtb-price-now">)R\$\s*[\d.,]+(</span>)',
+        rf"\g<1>{price_brl}\g<2>",
+        updated,
+    )
+    if orig_brl:
+        updated = re.sub(
+            r'(<span class="wtb-price-old">De\s+)R\$\s*[\d.,]+(</span>)',
+            rf"\g<1>{orig_brl}\g<2>",
+            updated,
+        )
+    if new_disc > 0:
+        updated = re.sub(
+            r'(<span class="wtb-discount-tag">)\d+% OFF(</span>)',
+            rf"\g<1>{new_disc}% OFF\g<2>",
+            updated,
+        )
+    updated = re.sub(
+        r'(\(CharmePro — )R\$\s*[\d.,]+(\))',
+        rf"\g<1>{price_brl}\g<2>",
+        updated,
+    )
+    if orig_brl and new_disc > 0:
+        updated = re.sub(
+            r'(<td>)R\$\s*[\d.,]+\s*\(\d+% OFF sobre R\$\s*[\d.,]+\)(</td>)',
+            rf"\g<1>{price_brl} ({new_disc}% OFF sobre {orig_brl})\g<2>",
+            updated,
+        )
+    updated = re.sub(r'data-price="[\d.]+"', f'data-price="{new_price:.2f}"', updated)
+    updated = re.sub(r'data-discount="\d+"', f'data-discount="{new_disc}"', updated)
+
+    if updated != original_html:
+        html_path.write_text(updated, encoding="utf-8")
+        return True
+    return False
+
+
 def run_blog_maintenance(
     count: int = 6,
     audit: bool = True,
@@ -3748,6 +3865,7 @@ def run_blog_maintenance(
     requested_product_id: str | None = None,
     max_per_day: int = 6,
     respect_daily_cap: bool = False,
+    sync_fixed_prices: bool = False,
     products_path: Path = PRODUCTS_PATH,
     blog_dir: Path = BLOG_DIR,
     sitemap_path: Path = SITEMAP_PATH,
@@ -3800,7 +3918,24 @@ def run_blog_maintenance(
                 home_unavail, reason = is_listing_marked_unavailable(home_prod)
                 if not home_unavail:
                     if is_fixed and (blog_dir / f"{slug}.html").exists():
-                        # Artigos fixed: true permanecem 100% intactos (título, HTML e affiliateUrl baseline)
+                        if sync_fixed_prices:
+                            new_p = float(home_prod["price"])
+                            new_o = home_prod.get("originalPrice")
+                            new_d = int(home_prod.get("discountPercent") or 0)
+                            art["price"] = new_p
+                            art["originalPrice"] = new_o
+                            art["discountPercent"] = new_d
+                            if isinstance(art.get("product"), dict):
+                                art["product"]["price"] = new_p
+                                art["product"]["originalPrice"] = new_o
+                                art["product"]["discountPercent"] = new_d
+                            changed_html = sync_fixed_article_prices_in_html(
+                                blog_dir / f"{slug}.html", new_p, new_o, new_d
+                            )
+                            if changed_html:
+                                art["updatedAt"] = today_iso
+                                print(f"[PREÇO FIXO SINCRONIZADO] /blog/{slug}.html ({pid}) -> {format_brl(new_p)} ({new_d}% OFF) — título/texto/meli.la preservados.")
+                        # Artigos fixed: true mantêm título, texto editorial e affiliateUrl baseline 100% intactos
                         kept_articles.append(art)
                         continue
                     old_price = art.get("price")
@@ -4101,6 +4236,11 @@ def parse_args() -> argparse.Namespace:
         help="Desativa substituição automática de itens dinâmicos indisponíveis.",
     )
     parser.add_argument(
+        "--sync-fixed-prices",
+        action="store_true",
+        help="Sincroniza cirurgicamente apenas preço e desconto nos artigos fixed: true quando presentes em produtos.json (preservando título, texto editorial e link meli.la).",
+    )
+    parser.add_argument(
         "--product-id",
         default=None,
         help="Gera artigo para um productId específico (com fallback automático para alternativa equivalente).",
@@ -4123,6 +4263,7 @@ def main() -> int:
         requested_product_id=args.product_id,
         max_per_day=max(1, args.max_per_day),
         respect_daily_cap=args.respect_daily_cap,
+        sync_fixed_prices=args.sync_fixed_prices,
     )
     return 0
 

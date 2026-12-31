@@ -35,7 +35,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/styles.css?v=6" />
+  <link rel="stylesheet" href="css/styles.css?v=7" />
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -128,24 +128,9 @@
 
   <!-- Banner Principal (Desktop & Mobile) -->
   <section class="hero-banner" aria-label="Destaque principal CharmePro">
-    <!-- Camadas preparadas para banner desktop/mobile customizável ou vitrine dinâmica -->
+    <!-- Camadas preparadas para banner desktop/mobile -->
     <div class="hero-bg hero-bg--desktop" aria-hidden="true"></div>
     <div class="hero-bg hero-bg--mobile" aria-hidden="true"></div>
-
-    <!-- Vitrine lateral esquerda (Desktop) -->
-    <div class="hero-showcase hero-showcase--left" aria-hidden="true">
-      <div class="hero-float-card hero-float-card--1">
-        <img src="https://http2.mlstatic.com/D_NQ_NP_896332-MLA95400062457_102025-O.webp" alt="" loading="lazy" decoding="async" />
-        <span class="hero-float-badge">-26% OFF</span>
-      </div>
-      <div class="hero-float-card hero-float-card--2">
-        <img src="https://http2.mlstatic.com/D_NQ_NP_730568-MLA99983575997_112025-O.webp" alt="" loading="lazy" decoding="async" />
-        <span class="hero-float-badge">-59% OFF</span>
-      </div>
-      <div class="hero-float-card hero-float-card--3">
-        <img src="https://http2.mlstatic.com/D_NQ_NP_866410-MLA106357490185_022026-O.webp" alt="" loading="lazy" decoding="async" />
-      </div>
-    </div>
 
     <!-- Conteúdo Central -->
     <div class="container hero-content">
@@ -179,40 +164,31 @@
         </button>
       </div>
 
-      <!-- Mini vitrine exclusiva para Mobile -->
-      <div class="hero-mobile-strip" aria-hidden="true">
-        <div class="hero-mobile-chip">
-          <img src="https://http2.mlstatic.com/D_NQ_NP_895724-MLA91526198522_092025-O.webp" alt="" loading="lazy" decoding="async" />
-          <span>-50% OFF</span>
+      <!-- Carrossel interativo de ofertas em destaque (Desktop & Mobile) -->
+      <div
+        class="hero-carousel"
+        id="heroCarousel"
+        role="region"
+        aria-roledescription="carousel"
+        aria-label="Destaques com maior desconto de hoje"
+      >
+        <div class="hero-carousel-head">
+          <span class="hero-carousel-label">⚡ Em alta agora • maiores descontos do catálogo</span>
+          <div class="hero-carousel-nav">
+            <button type="button" class="hero-carousel-btn" id="heroCarouselPrev" aria-label="Ofertas anteriores">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"></polyline></svg>
+            </button>
+            <button type="button" class="hero-carousel-btn" id="heroCarouselNext" aria-label="Próximas ofertas">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"></polyline></svg>
+            </button>
+          </div>
         </div>
-        <div class="hero-mobile-chip">
-          <img src="https://http2.mlstatic.com/D_NQ_NP_730568-MLA99983575997_112025-O.webp" alt="" loading="lazy" decoding="async" />
-          <span>-59% OFF</span>
+        <div class="hero-carousel-viewport" id="heroCarouselViewport">
+          <div class="hero-carousel-track" id="heroCarouselTrack">
+            <!-- Renderizado dinamicamente pelo js/app.js a partir de produtos.json -->
+          </div>
         </div>
-        <div class="hero-mobile-chip">
-          <img src="https://http2.mlstatic.com/D_NQ_NP_866410-MLA106357490185_022026-O.webp" alt="" loading="lazy" decoding="async" />
-          <span>-30% OFF</span>
-        </div>
-        <div class="hero-mobile-chip">
-          <img src="https://http2.mlstatic.com/D_NQ_NP_666811-MLA123125677845_122026-O.webp" alt="" loading="lazy" decoding="async" />
-          <span>-70% OFF</span>
-        </div>
-      </div>
-    </div>
-
-    <!-- Vitrine lateral direita (Desktop) -->
-    <div class="hero-showcase hero-showcase--right" aria-hidden="true">
-      <div class="hero-float-card hero-float-card--4">
-        <img src="https://http2.mlstatic.com/D_NQ_NP_864411-MLA99591392870_122025-O.webp" alt="" loading="lazy" decoding="async" />
-        <span class="hero-float-badge">-44% OFF</span>
-      </div>
-      <div class="hero-float-card hero-float-card--5">
-        <img src="https://http2.mlstatic.com/D_NQ_NP_773668-MLA123448241961_122026-O.webp" alt="" loading="lazy" decoding="async" />
-        <span class="hero-float-badge">-26% OFF</span>
-      </div>
-      <div class="hero-float-card hero-float-card--6">
-        <img src="https://http2.mlstatic.com/D_NQ_NP_603981-MLA115262802698_082026-O.webp" alt="" loading="lazy" decoding="async" />
-        <span class="hero-float-badge">-50% OFF</span>
+        <div class="hero-carousel-dots" id="heroCarouselDots" role="tablist" aria-label="Navegar pelos destaques"></div>
       </div>
     </div>
   </section>
@@ -388,6 +364,6 @@
     </svg>
   </button>
 
-  <script src="js/app.js?v=10" defer></script>
+  <script src="js/app.js?v=11" defer></script>
 </body>
 </html>

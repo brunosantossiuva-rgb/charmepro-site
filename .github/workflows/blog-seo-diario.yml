@@ -49,9 +49,9 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
         run: |
           if [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
-            python3 scripts/gerar_blog_diario.py --audit --refresh-existing --count "${ARTICLE_COUNT}" --max-per-day 6
+            python3 scripts/gerar_blog_diario.py --audit --refresh-existing --sync-fixed-prices --count "${ARTICLE_COUNT}" --max-per-day 6
           else
-            python3 scripts/gerar_blog_diario.py --audit --refresh-existing --count "${ARTICLE_COUNT}" --max-per-day 6 --respect-daily-cap
+            python3 scripts/gerar_blog_diario.py --audit --refresh-existing --sync-fixed-prices --count "${ARTICLE_COUNT}" --max-per-day 6 --respect-daily-cap
           fi
 
       - name: Verificar alterações geradas
