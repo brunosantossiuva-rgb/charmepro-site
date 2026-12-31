@@ -2475,20 +2475,44 @@ def render_category_hub_html(
     if cat_articles:
         art_cards = []
         for a in cat_articles:
-            price_chip = f" • {format_brl(float(a['price']))}" if a.get("price") else ""
+            has_price = isinstance(a.get("price"), (int, float)) and float(a["price"]) > 0
+            disc_val = int(a.get("discountPercent") or 0)
+            offer_strip = ""
+            if has_price:
+                disc_html = f'<span class="article-card-discount">{disc_val}% OFF</span>' if disc_val >= 10 else ""
+                offer_strip = (
+                    f'<div class="article-card-offer-strip">'
+                    f'<span class="article-card-price">{html.escape(format_brl(float(a["price"])))}</span>'
+                    f'{disc_html}'
+                    f'</div>'
+                )
+            prod_full_title = (a.get("product") or {}).get("title") if isinstance(a.get("product"), dict) else None
+            full_clean_title = sanitize_title_punctuation(a.get("title", ""))
+            clean_title = clean_card_display_title(full_clean_title, a.get("shortName"), max_len=56, full_product_title=prod_full_title)
+            card_excerpt = build_card_excerpt(a)
+            micro_attrs = extract_micro_attrs(a)
+            attrs_html = (
+                '<div class="article-card-attrs" aria-label="Especificações principais">'
+                + "".join(f'<span class="micro-attr">{html.escape(attr)}</span>' for attr in micro_attrs)
+                + "</div>"
+                if micro_attrs
+                else ""
+            )
             art_cards.append(
                 f"""        <article class="article-card">
-          <a href="{html.escape(a['slug'])}.html" class="article-card-media" aria-label="Ler {html.escape(a['title'])}">
-            <img src="{html.escape(a['image'])}" alt="{html.escape(a['shortName'])} — guia CharmePro" loading="lazy" decoding="async" />
+          <a href="{html.escape(a['slug'])}.html" class="article-card-media" title="{html.escape(full_clean_title)}" aria-label="Ler {html.escape(full_clean_title)}">
+            <img src="{html.escape(a['image'])}" alt="" loading="lazy" decoding="async" />
           </a>
           <div class="article-card-body">
             <div class="article-card-top">
               <span class="cat-badge">{html.escape(cat_name)}</span>
-              <time datetime="{html.escape(a['publishedAt'])}">{html.escape(format_date_br(a['publishedAt']))}{html.escape(price_chip)}</time>
+              <time datetime="{html.escape(a['publishedAt'])}">{html.escape(format_date_br(a['publishedAt']))}</time>
             </div>
-            <h3><a href="{html.escape(a['slug'])}.html">{html.escape(a['title'])}</a></h3>
-            <p class="article-card-excerpt">{html.escape(a['summary'])}</p>
-            <a href="{html.escape(a['slug'])}.html" class="article-card-link">Ler guia completo →</a>
+            <h3 title="{html.escape(full_clean_title)}"><a href="{html.escape(a['slug'])}.html" aria-label="{html.escape(full_clean_title)}">{html.escape(clean_title)}</a></h3>
+            {offer_strip}
+            {attrs_html}
+            <p class="article-card-excerpt">{html.escape(card_excerpt)}</p>
+            <a href="{html.escape(a['slug'])}.html" class="article-card-link">Ler guia →</a>
           </div>
         </article>"""
             )
@@ -2509,6 +2533,8 @@ def render_category_hub_html(
         aff_url = str(prod["affiliateUrl"]).strip()
         pid = str(prod["productId"])
         rating_str = f"Nota {float(prod['rating']):.1f}★" if prod.get("rating") is not None else "Mais vendido"
+        clean_prod_full = sanitize_title_punctuation(prod["title"])
+        clean_prod_short = clean_card_display_title(clean_prod_full, max_len=56)
 
         meta_parts = []
         if isinstance(orig_price, (int, float)) and float(orig_price) > price:
@@ -2529,19 +2555,19 @@ def render_category_hub_html(
             target="_blank"
             rel="sponsored noopener noreferrer"
             class="hub-offer-media"
-            title="Ver oferta de {html.escape(clean_short_name(prod['title'], 55))} no Mercado Livre"
-            aria-label="Ver oferta de {html.escape(clean_short_name(prod['title'], 55))} no Mercado Livre"
+            title="Ver oferta de {html.escape(clean_prod_full)} no Mercado Livre"
+            aria-label="Ver oferta de {html.escape(clean_prod_full)} no Mercado Livre"
             data-ga-affiliate="1"
             data-ga-placement="hub_image"
             data-product-id="{html.escape(pid)}"
-            data-product-name="{html.escape(prod['title'][:100])}"
+            data-product-name="{html.escape(clean_prod_full[:100])}"
             data-category="{html.escape(cat_slug)}"
             data-price="{price:.2f}"
             data-discount-percent="{discount}"
           >
-            <img src="{html.escape(prod['image'])}" alt="{html.escape(prod['title'])}" loading="lazy" decoding="async" />
+            <img src="{html.escape(prod['image'])}" alt="" loading="lazy" decoding="async" />
           </a>
-          <h3 class="hub-offer-title">{html.escape(prod['title'])}</h3>
+          <h3 class="hub-offer-title" title="{html.escape(clean_prod_full)}">{html.escape(clean_prod_short)}</h3>
           <div class="wtb-price-box">
             {meta_html}
             <div class="wtb-price-main"><span class="wtb-price-now">{html.escape(format_brl(price))}</span></div>
@@ -2555,11 +2581,11 @@ def render_category_hub_html(
             data-ga-affiliate="1"
             data-ga-placement="hub_card"
             data-product-id="{html.escape(pid)}"
-            data-product-name="{html.escape(prod['title'][:100])}"
+            data-product-name="{html.escape(clean_prod_full[:100])}"
             data-category="{html.escape(cat_slug)}"
             data-price="{price:.2f}"
             data-discount-percent="{discount}"
-          >Ver preço no Mercado Livre →</a>
+          >{html.escape(pick_cta_label(pid, CTA_LABELS_TOP))}</a>
         </article>"""
         )
     offers_grid_html = "\n".join(offer_cards)
@@ -2599,10 +2625,10 @@ def render_category_hub_html(
         item_list_entries.append({"@type": "ListItem", "position": pos, "name": comp_spec["title"], "url": f"{SITE_URL}/blog/{comp_spec['slug']}.html"})
         pos += 1
     for a in cat_articles:
-        item_list_entries.append({"@type": "ListItem", "position": pos, "name": a["title"], "url": f"{SITE_URL}/blog/{a['slug']}.html"})
+        item_list_entries.append({"@type": "ListItem", "position": pos, "name": sanitize_title_punctuation(a["title"]), "url": f"{SITE_URL}/blog/{a['slug']}.html"})
         pos += 1
     for p in cat_products:
-        item_list_entries.append({"@type": "ListItem", "position": pos, "name": p["title"], "url": f"{SITE_URL}/?categoria={cat_slug}"})
+        item_list_entries.append({"@type": "ListItem", "position": pos, "name": sanitize_title_punctuation(p["title"]), "url": f"{SITE_URL}/?categoria={cat_slug}"})
         pos += 1
 
     ld_collection = {
@@ -2767,6 +2793,8 @@ def render_category_hub_html(
 {other_hubs_html}
         </div>
       </section>
+
+{render_whatsapp_channel_box(f"hub_{cat_slug}_wa")}
     </div>
   </main>
 
@@ -2911,7 +2939,7 @@ def render_comparative_html(
                 data-ga-affiliate="1"
                 data-ga-placement="comp_table"
                 data-product-id="{html.escape(pid)}"
-                data-product-name="{html.escape(prod['title'][:100])}"
+                data-product-name="{html.escape(sanitize_title_punctuation(prod['title'])[:100])}"
                 data-category="{html.escape(cat_slug)}"
                 data-price="{price:.2f}"
                 data-discount-percent="{discount}"
@@ -2927,6 +2955,7 @@ def render_comparative_html(
             meta_parts.append(f'<span class="wtb-discount-tag">{discount}% OFF</span>')
         meta_html = f'<div class="wtb-price-meta">{" ".join(meta_parts)}</div>' if meta_parts else ""
         ship_html = '<div class="wtb-shipping-row"><span class="wtb-shipping-tag">✓ Frete Grátis</span></div>' if free_shipping else ""
+        clean_prod_full = sanitize_title_punctuation(prod["title"])
         cover_label = f"Ver oferta de {short_n} no Mercado Livre"
 
         wtb_cards_list.append(
@@ -2941,16 +2970,16 @@ def render_comparative_html(
               data-ga-affiliate="1"
               data-ga-placement="comp_image"
               data-product-id="{html.escape(pid)}"
-              data-product-name="{html.escape(prod['title'][:100])}"
+              data-product-name="{html.escape(clean_prod_full[:100])}"
               data-category="{html.escape(cat_slug)}"
               data-price="{price:.2f}"
               data-discount-percent="{discount}"
             >
-              <img src="{html.escape(prod['image'])}" alt="{html.escape(prod['title'])}" loading="{'eager' if idx == 0 else 'lazy'}"{' fetchpriority="high"' if idx == 0 else ''} decoding="async" />
+              <img src="{html.escape(prod['image'])}" alt="" loading="{'eager' if idx == 0 else 'lazy'}"{' fetchpriority="high"' if idx == 0 else ''} decoding="async" />
             </a>
             <div class="wtb-info">
               <span class="wtb-kicker">{html.escape(role_badge)}</span>
-              <p class="wtb-title">{html.escape(prod['title'])}</p>
+              <p class="wtb-title" title="{html.escape(clean_prod_full)}">{html.escape(clean_prod_full)}</p>
               <div class="wtb-price-box">
                 {meta_html}
                 <div class="wtb-price-main"><span class="wtb-price-now">{html.escape(format_brl(price))}</span></div>
@@ -2969,7 +2998,7 @@ def render_comparative_html(
                 data-ga-affiliate="1"
                 data-ga-placement="comp_wtb"
                 data-product-id="{html.escape(pid)}"
-                data-product-name="{html.escape(prod['title'][:100])}"
+                data-product-name="{html.escape(clean_prod_full[:100])}"
                 data-category="{html.escape(cat_slug)}"
                 data-price="{price:.2f}"
                 data-discount-percent="{discount}"
